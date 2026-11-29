@@ -15,6 +15,9 @@ cmake --build build/mantids30 -j
 
 Build and install `~/Devel/Projects/libs/libMantids30` first if it is not already
 installed. Set `PKG_CONFIG_PATH` to that installation's pkg-config directory.
+The library must provide `DataFormat/JSON/config_directory.h`, `toStyledString()`
+and the POSIX `Core/Helpers/AppExec::execWithInput()` API. JSON persistence,
+indented serialization and command stdin handling are supplied by libMantids30.
 For an installation outside the system linker search path, set
 `LD_LIBRARY_PATH` to its library directory when running the executables.
 

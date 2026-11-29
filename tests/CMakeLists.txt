@@ -63,7 +63,7 @@ add_executable(actions_test
     ../ul3_alert/src/globals.cpp)
 target_include_directories(actions_test PRIVATE ../ul3_alert/src)
 audit_target(actions_test
-    Mantids30_Runtime_Logs Mantids30_Core_Threads Mantids30_DataFormat_JSON
+    Mantids30_Runtime_Logs Mantids30_Core_Threads Mantids30_Core_Helpers Mantids30_DataFormat_JSON
     Mantids30_Scripting_JSONExprEval Mantids30_Scripting_MantidsLang Mantids30_Client_HTTPv1)
 add_test(NAME actions COMMAND actions_test)
 set_tests_properties(actions PROPERTIES

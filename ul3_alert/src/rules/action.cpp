@@ -1,23 +1,18 @@
 /** @file @brief Action validation, safe event rendering and delivery. */
 #include "action.h"
 
+#include <Mantids30/Core/Helpers/appexec.h>
 #include <Mantids30/Core/Memory/b_chunks.h>
 #include <Mantids30/Core/Memory/streamable_string.h>
 #include <Mantids30/Scripting/MantidsLang/mantidslang.h>
 #include <boost/algorithm/string.hpp>
 #include <boost/regex.hpp>
 #include <algorithm>
-#include <cerrno>
-#include <cstdio>
-#include <fcntl.h>
 #include <memory>
 #include <set>
-#include <spawn.h>
 #include <stdexcept>
-#include <sys/wait.h>
-#include <unistd.h>
+#include <utility>
 
-extern char **environ;
 using namespace UL3::JSONALERT::Filters;
 using namespace Mantids30::Core::Memory;
 
@@ -329,56 +324,6 @@ bool Action::post(const boost::json::value &event) const
 
 bool Action::runCommand(const std::string &path, std::vector<std::string> arguments, const std::string &input)
 {
-    // An anonymous private file avoids pipe deadlocks and SIGPIPE when the child closes stdin.
-    const auto closeFile = [](FILE *file) { std::fclose(file); };
-    std::unique_ptr<FILE, decltype(closeFile)> source(std::tmpfile(), closeFile);
-    if (!source || std::fwrite(input.data(), 1, input.size(), source.get()) != input.size() ||
-        std::fflush(source.get()) != 0 || std::fseek(source.get(), 0, SEEK_SET) != 0)
-    {
-        return false;
-    }
-    const int descriptor = fileno(source.get());
-    // Reserve a descriptor above stderr so CLOEXEC cannot accidentally close stdin.
-    const int childInput = fcntl(descriptor, F_DUPFD_CLOEXEC, 3);
-    if (childInput == -1)
-    {
-        return false;
-    }
-    fcntl(descriptor, F_SETFD, FD_CLOEXEC);
-    if (arguments.empty())
-    {
-        arguments.push_back(path);
-    }
-    std::vector<char *> argv;
-    for (auto &argument : arguments)
-    {
-        argv.push_back(argument.data());
-    }
-    argv.push_back(nullptr);
-    posix_spawn_file_actions_t fileActions;
-    if (posix_spawn_file_actions_init(&fileActions) != 0)
-    {
-        close(childInput);
-        return false;
-    }
-    int error = posix_spawn_file_actions_adddup2(&fileActions, childInput, STDIN_FILENO);
-    pid_t child = -1;
-    if (error == 0)
-    {
-        error = posix_spawnp(&child, path.c_str(), &fileActions, nullptr, argv.data(), environ);
-    }
-    posix_spawn_file_actions_destroy(&fileActions);
-    close(childInput);
-    if (error != 0)
-    {
-        return false;
-    }
-    int status = 0;
-    pid_t waited;
-    do
-    {
-        waited = waitpid(child, &status, 0);
-    }
-    while (waited == -1 && errno == EINTR);
-    return waited == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    const auto result = Mantids30::Core::Helpers::AppExec::execWithInput(path, std::move(arguments), input);
+    return result.status == Mantids30::Core::Helpers::AppExec::Status::SUCCESS && result.exitCode == 0;
 }
