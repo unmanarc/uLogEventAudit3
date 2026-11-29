@@ -26,6 +26,7 @@ Group:          Applications/Internet
 %define debug_package %{nil}
 %endif
 BuildRequires: libMantids30-devel >= 3.0.0
+BuildRequires: uFastAuthD3-apisync-devel >= 3.0.0
 BuildRequires: %{cmake} systemd zlib-devel boost-devel gcc-c++ sqlite-devel
 %if 0%{?rhel} == 7
 BuildRequires:  openssl11-devel
@@ -33,6 +34,7 @@ BuildRequires:  openssl11-devel
 BuildRequires:  openssl-devel
 %endif
 Requires: libMantids30 >= 3.0.0
+Requires: uFastAuthD3-apisync >= 3.0.0
 Requires: zlib boost-regex boost-system boost-json sqlite
 %if 0%{?rhel} == 7
 Requires:       openssl11

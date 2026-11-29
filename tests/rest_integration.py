@@ -612,7 +612,8 @@ WebService {{
                 incoming.sendall(b'<14>Jun 22 12:19:47 relay sshd: path=/tmp id=91 command=restarted\n')
             eventually(marker.exists, 'saved endpoint configuration -> restart -> input -> output -> action')
             assert json.loads(marker.read_text())[0] == '91'
-            assert any(name == 'updateAccessControlContext'  for name, _ in AppSync.requests)
+            assert {'getApplicationJWTConfig', 'getApplicationJWTValidationKey',
+                    'updateAccessControlContext'} <= {name for name, _ in AppSync.requests}
             print('PASS: JWT, scopes, CSRF, resources, APISync, TLS, both FastRPC1 backends, scoped POST gateways, RPC payloads, persisted endpoint edits, service restart, audit-to-action and configurable syslog-to-action pipelines')
         except Exception:
             for log in logfiles:

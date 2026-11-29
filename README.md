@@ -38,7 +38,7 @@ configuration changes. The three services must be upgraded together.
 This should be built on top of:
 
 - libMantids30 3.0 - https://github.com/unmanarc/libMantids30
-- uFastAuthD3 for web authentication
+- uFastAuthD3 for web authentication and its installed `uFastAuthD3_APISync` client library
 - Boost 1.75+ (JSON, regex, thread)
 - C++17
 

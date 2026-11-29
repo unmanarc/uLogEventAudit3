@@ -4,7 +4,8 @@
  */
 #include "webserverimpl.h"
 #include "globals.h"
-#include <Mantids30/Client/APISync/apisync.h>
+#include <uFastAuthD3/APISync/apisync.h>
+#include <uFastAuthD3/ConfigBuilder/DataFormat_JWT/config_builder.h>
 #include <Mantids30/ConfigBuilder/Server_WebRESTFul/config_builder.h>
 #include <atomic>
 #include <boost/algorithm/string/predicate.hpp>
@@ -252,15 +253,24 @@ bool WebServerImpl::createWebServer()
                                                                                             LOG_RPC,
                                                                                             appName,
                                                                                             "/var/www/ulogeventaudit3/webroot",
-                                                                                            ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL,
+                                                                                            ConfigBuilder::Server_WebRESTFul::REST_ENGINE_MANDATORY_SSL
+                                                                                                | ConfigBuilder::Server_WebRESTFul::REST_ENGINE_NOCONFIG_JWT,
                                                                                             templateVariables));
     if (!Globals::webServer)
     {
         return false;
     }
-    Client::APISync::APISyncParameters syncParameters;
+    // Remote JWT discovery belongs to uFastAuthD3; configure it before starting listeners.
+    Globals::webServer->config.jwtValidator = uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(
+        LOG_APP.get(), *webConfig, "JWT", templateVariables);
+    if (!Globals::webServer->config.jwtValidator)
+    {
+        LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "JWT validator configuration failed");
+        return false;
+    }
+    uFastAuthD3::APISync::APISyncParameters syncParameters;
     syncParameters.loadFromInfoTree(webConfig->get_child("APISync"));
-    auto syncResult = Client::APISync::updateAccessControlContext(
+    auto syncResult = uFastAuthD3::APISync::updateAccessControlContext(
         LOG_APP.get(),
         &syncParameters,
         appName,

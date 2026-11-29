@@ -2,6 +2,9 @@
 
 HTTPS console built with libMantids30 `Server::WebRESTFul::Engine`. uFastAuthD3
 provides cookie authentication, JWT validation and APISync scopes and roles.
+Build against its installed `uFastAuthD3_APISync` pkg-config module (RPM:
+`uFastAuthD3-apisync-devel`; runtime: `uFastAuthD3-apisync`). The engine delegates
+JWT setup explicitly to the uFastAuthD3 builder before starting listeners.
 The console monitors the converter and configures alerts over internal TLS/FastRPC1.
 
 The frontend follows [MANTIDSLANG-GUIDE.md](../../../libs/libMantids30/docs/MANTIDSLANG-GUIDE.md): server-rendered

@@ -15,7 +15,7 @@ audit_target(ul3_web
     Mantids30_Server_WebRESTFul
     Mantids30_ConfigBuilder_Server_WebRESTFul
     Mantids30_ConfigBuilder_Runtime_Logs
-    Mantids30_Client_APISync)
+    uFastAuthD3_APISync)
 install(TARGETS ul3_web RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY etc/ulogeventaudit3 DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}
     FILE_PERMISSIONS OWNER_READ OWNER_WRITE)

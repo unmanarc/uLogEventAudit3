@@ -1,13 +1,14 @@
 # Building uLogEventAudit3
 
 Requires CMake 3.16+, C++17, libMantids30 3.0, Boost 1.75+ (JSON, regex,
-thread), OpenSSL, and pkg-config. The three executables use the
-`Mantids30_*` pkg-config modules; the old `mdz_*` libraries are no longer used.
+thread), OpenSSL, pkg-config, and the installed uFastAuthD3 APISync client.
+The executables use the `Mantids30_*` pkg-config modules, and the web console
+also requires `uFastAuthD3_APISync`, provided by uFastAuthD3 rather than libMantids30.
 
 For a libMantids30 installation under `~/Devel/ROOT`:
 
 ```bash
-export PKG_CONFIG_PATH="$HOME/Devel/ROOT/share/pkgconfig:$PKG_CONFIG_PATH"
+export PKG_CONFIG_PATH="$HOME/Devel/ROOT/lib/pkgconfig:$HOME/Devel/ROOT/lib64/pkgconfig:$HOME/Devel/ROOT/share/pkgconfig:$PKG_CONFIG_PATH"
 cmake -S . -B build/mantids30 -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_SYSCONFDIR=/etc
 cmake --build build/mantids30 -j
 ```
@@ -16,6 +17,20 @@ Build and install `~/Devel/Projects/libs/libMantids30` first if it is not alread
 installed. Set `PKG_CONFIG_PATH` to that installation's pkg-config directory.
 For an installation outside the system linker search path, set
 `LD_LIBRARY_PATH` to its library directory when running the executables.
+
+Install the uFastAuthD3 client runtime and development components into the same
+prefix before configuring this project:
+
+```bash
+cmake -S "$HOME/Devel/Projects/programs/uFastAuthD3" -B "$HOME/Devel/builds/uFastAuthD3" \
+    -DCMAKE_PREFIX_PATH="$HOME/Devel/ROOT" -DCMAKE_INSTALL_PREFIX="$HOME/Devel/ROOT"
+cmake --build "$HOME/Devel/builds/uFastAuthD3" --target uFastAuthD3_APISync -j 4
+cmake --install "$HOME/Devel/builds/uFastAuthD3" --component apisync
+cmake --install "$HOME/Devel/builds/uFastAuthD3" --component apisync-devel
+```
+
+RPM installations need `uFastAuthD3-apisync-devel` to build and
+`uFastAuthD3-apisync` at runtime; the client can be installed without the daemon.
 
 To review installation without changing the system:
 
