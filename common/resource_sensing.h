@@ -1,36 +1,19 @@
 /** @file @brief Bounded, process-local OS resource sensing shared by the three services. */
 #pragma once
 
-#include <Mantids30/Core/Helpers/resource_monitor.h>
+#include <Mantids30/Runtime/Sensing/resource_sensing.h>
 #include <Mantids30/Protocol/FastRPC1/fastrpc.h>
-#include <array>
 #include <boost/property_tree/ptree.hpp>
-#include <condition_variable>
-#include <deque>
-#include <mutex>
-#include <optional>
 #include <string>
-#include <thread>
 
 namespace UL3 {
 
-/**
- * @brief Serialize all available OS measurements, preserving unavailable values as null.
- * @param current Current native snapshot.
- * @param previous Previous snapshot of the same resolution, or nullptr for the baseline.
- * @param timestamp Unix wall-clock milliseconds for display; rates use monotonic time.
- * @return Snapshot with cumulative I/O counters and interval-average byte rates.
- */
-boost::json::object resourceSampleJSON(const Mantids30::Core::Helpers::ResourceMonitor::Snapshot &current, const Mantids30::Core::Helpers::ResourceMonitor::Snapshot *previous, int64_t timestamp);
-
-/** @brief Own one interruptible sensor thread and three independently sampled histories. */
+/** @brief Adapt Runtime Sensing to application configuration and internal RPC. */
 class ResourceSensing
 {
 public:
     /** @brief Construct an idle sensor; start() begins OS sampling. */
     ResourceSensing() = default;
-    /** @brief Stop and join the sensor before releasing its histories. */
-    ~ResourceSensing();
     /** @brief Return the sensor belonging to the calling executable. */
     static ResourceSensing &instance();
     /**
@@ -54,25 +37,6 @@ public:
     static boost::json::value rpcHistory(const std::shared_ptr<void> &, const std::string &, const boost::json::value &request, const std::shared_ptr<void> &, const std::string &);
 
 private:
-    /** @brief Keep independent CPU/I/O baselines and deadlines for each resolution. */
-    struct Series
-    {
-        const char *resolution;
-        std::chrono::seconds interval;
-        Mantids30::Core::Helpers::ResourceMonitor monitor;
-        std::optional<Mantids30::Core::Helpers::ResourceMonitor::Snapshot> previous;
-        std::chrono::steady_clock::time_point next;
-        std::deque<boost::json::object> samples;
-    };
-    /** @brief Sample due series and sleep until the earliest monotonic deadline or shutdown. */
-    void run();
-
-    std::array<Series, 3> m_series{{{"3s", std::chrono::seconds(3)}, {"1m", std::chrono::seconds(60)}, {"60m", std::chrono::seconds(3600)}}};
-    mutable std::mutex m_mutex; ///< Protect histories, component metadata and stop state.
-    std::condition_variable m_wake;
-    std::thread m_worker;
-    bool m_stopping = true;
-    size_t m_capacity = 300;
-    std::string m_component;
+    Mantids30::Runtime::Sensing::ResourceSensing m_sensor; ///< Own the reusable sampler.
 };
 } // namespace UL3

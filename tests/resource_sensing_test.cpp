@@ -1,10 +1,9 @@
-/** @file @brief Verify resource serialization, interval deltas, retention and sensor lifecycle. */
+/** @file @brief Verify application sensing configuration and RPC compatibility. */
 #include "resource_sensing.h"
 #include <iostream>
-#include <limits>
+#include <thread>
 #include <stdexcept>
 
-using Mantids30::Core::Helpers::ResourceMonitor;
 using UL3::ResourceSensing;
 
 /** @brief Fail checks in release builds as well as debug builds. */
@@ -14,44 +13,6 @@ static void require(bool condition, const char *message)
     {
         throw std::runtime_error(message);
     }
-}
-
-/** @brief Verify null handling, integer fidelity and rates over actual monotonic elapsed time. */
-static void checkSerialization()
-{
-    ResourceMonitor::Snapshot previous;
-    previous.processId = 123;
-    previous.sampledAt = std::chrono::steady_clock::now();
-    previous.processIO = ResourceMonitor::ProcessIO{100, 200, 10, std::nullopt};
-    auto current = previous;
-    current.sampledAt += std::chrono::seconds(60);
-    current.processIO = ResourceMonitor::ProcessIO{700, 1400, 130, 500};
-    current.residentMemoryBytes = std::numeric_limits<uint64_t>::max();
-    current.threadCount = 0;
-    auto json = UL3::resourceSampleJSON(current, &previous, 1700000000123);
-    require(json.at("timestamp").as_int64() == 1700000000123, "Wall-clock milliseconds lost");
-    require(json.at("residentMemoryBytes").as_uint64() == std::numeric_limits<uint64_t>::max(), "64-bit memory truncated");
-    require(json.at("threadCount").as_uint64() == 0, "Valid zero treated as missing");
-    require(json.at("systemMemory").is_null() && json.at("processCpuPercent").is_null(), "Unavailable counters fabricated");
-    auto io = json.at("processIO").as_object();
-    require(io.at("readBytesPerSecond").as_double() == 10.0, "Read rate has wrong interval");
-    require(io.at("writeBytesPerSecond").as_double() == 20.0, "Write rate has wrong interval");
-    require(io.at("storageReadBytesPerSecond").as_double() == 2.0, "Storage rate incorrect");
-    require(io.at("storageWriteBytesPerSecond").is_null(), "Rate fabricated across a missing counter");
-    current.processIO->readBytes = 1;
-    json = UL3::resourceSampleJSON(current, &previous, 1);
-    require(json.at("processIO").as_object().at("readBytesPerSecond").is_null(), "Regressing counter underflowed");
-    current.sampledAt = previous.sampledAt;
-    json = UL3::resourceSampleJSON(current, &previous, 1);
-    require(json.at("processIO").as_object().at("writeBytesPerSecond").is_null(), "Zero-duration rate accepted");
-    current.sampledAt += std::chrono::seconds(60);
-    current.processId = 456;
-    json = UL3::resourceSampleJSON(current, &previous, 1);
-    require(json.at("processIO").as_object().at("writeBytesPerSecond").is_null(), "Rate crossed process identity");
-    json = UL3::resourceSampleJSON(current, nullptr, 1);
-    require(json.at("processIO").as_object().at("writeBytesPerSecond").is_null(), "Baseline has a rate");
-    current.processIO.reset();
-    require(UL3::resourceSampleJSON(current, &previous, 1).at("processIO").is_null(), "Missing I/O fabricated");
 }
 
 /** @brief Wait for the real worker without assuming a particular scheduling delay. */
@@ -133,12 +94,11 @@ static void checkLifecycle()
     }
 }
 
-/** @brief Run deterministic serialization checks followed by a short real worker lifecycle. */
+/** @brief Exercise the application adapter and its existing RPC contract. */
 int main()
 {
     try
     {
-        checkSerialization();
         checkLifecycle();
         std::cout << "PASS: resource deltas, independent resolutions, bounded histories and shutdown\n";
         return 0;
