@@ -1,6 +1,6 @@
 /** @file @brief Compile filters and libMantids30 templates outside the receive loop. */
 #include "syslogmodules.h"
-#include "../../../common/config_directory.h"
+#include <Mantids30/DataFormat/JSON/config_directory.h>
 
 #include <Mantids30/DataFormat/JSON/regex_template.h>
 #include <boost/regex.hpp>
@@ -92,7 +92,7 @@ std::shared_ptr<const Configuration> snapshot()
 void SyslogModules::load(const std::string &path)
 {
     std::scoped_lock lock(registryMutex);
-    const auto definitions = UL3::JSON::readConfigDirectory(path);
+    const auto definitions = Mantids30::DataFormat::JSON::readConfigDirectory(path);
     auto compiled = std::make_shared<Configuration>(definitions);
     configPath = path;
     active = std::move(compiled);
@@ -111,7 +111,7 @@ void SyslogModules::replace(const boost::json::array &modules)
     {
         throw std::runtime_error("Module configuration path is not initialized");
     }
-    UL3::JSON::writeConfigDirectory(configPath, modules);
+    Mantids30::DataFormat::JSON::writeConfigDirectory(configPath, modules);
     active = std::move(compiled);
 }
 

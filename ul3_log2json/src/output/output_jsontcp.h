@@ -9,7 +9,7 @@
 #include <Mantids30/Network/Sockets/socket_tcp.h>
 #include <memory>
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 
 namespace UL3::LOG2JSON::Output {
 

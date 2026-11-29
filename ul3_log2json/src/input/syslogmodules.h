@@ -1,7 +1,7 @@
 /** @file @brief Persistent, atomically replaceable syslog parsing modules. */
 #pragma once
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <string>
 #include <vector>
 

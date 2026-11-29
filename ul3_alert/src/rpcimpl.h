@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <memory>
 
 namespace UL3::JSONALERT {

@@ -3,7 +3,7 @@
  * @brief Implementation for ul3_alert/src/rules/rules.
  */
 #include "rules.h"
-#include "../../../common/config_directory.h"
+#include <Mantids30/DataFormat/JSON/config_directory.h>
 #include <shared_mutex>
 
 #include <boost/algorithm/string.hpp>
@@ -427,7 +427,7 @@ string Rules::resolvePlaceholder(const string &placeholder, const string &ruleNa
         Mantids30::DataFormat::JSON::Path path(placeholder.substr(1));
         const auto *resolved = path.resolve(values);
         const boost::json::value result = resolved ? *resolved : boost::json::value{};
-        return UL3::JSON::toStyledString(result);
+        return Mantids30::DataFormat::JSON::toStyledString(result);
     }
     else if (placeholder.at(0) == '-')
     {
@@ -705,7 +705,7 @@ bool Rules::writeRulesFileConfig(const boost::json::value &configValue)
 
     try
     {
-        UL3::JSON::writeConfigDirectory(rulesFilePath, configValue.as_array());
+        Mantids30::DataFormat::JSON::writeConfigDirectory(rulesFilePath, configValue.as_array());
     }
     catch (const std::exception &)
     {
@@ -748,7 +748,7 @@ bool Rules::writeActionsFileConfig(const boost::json::value &configValue)
     }
     try
     {
-        UL3::JSON::writeConfigDirectory(actionsFilePath, normalized);
+        Mantids30::DataFormat::JSON::writeConfigDirectory(actionsFilePath, normalized);
     }
     catch (const std::exception &)
     {
@@ -763,7 +763,7 @@ boost::json::value Rules::readRulesFileConfig()
 {
     try
     {
-        return UL3::JSON::readConfigDirectory(rulesFilePath);
+        return Mantids30::DataFormat::JSON::readConfigDirectory(rulesFilePath);
     }
     catch (const std::exception &)
     {
@@ -775,7 +775,7 @@ boost::json::value Rules::readActionsFileConfig()
 {
     try
     {
-        return UL3::JSON::readConfigDirectory(actionsFilePath);
+        return Mantids30::DataFormat::JSON::readConfigDirectory(actionsFilePath);
     }
     catch (const std::exception &)
     {

@@ -3,7 +3,7 @@
  * @brief Implementation for ul3_alert/src/input/inputs.
  */
 #include "inputs.h"
-#include "../../../common/config_directory.h"
+#include <Mantids30/DataFormat/JSON/config_directory.h>
 #include <Mantids30/Core/Helpers/random.h>
 #include <cinttypes>
 #include <fstream>
@@ -41,7 +41,7 @@ boost::json::value Inputs::readInputs(bool *readOk)
     }
     try
     {
-        auto definitions = UL3::JSON::readConfigDirectory(configFilePath);
+        auto definitions = Mantids30::DataFormat::JSON::readConfigDirectory(configFilePath);
         if (readOk)
         {
             *readOk = true;
@@ -66,7 +66,7 @@ bool Inputs::writeInputs(const boost::json::value &configValue)
     }
     try
     {
-        UL3::JSON::writeConfigDirectory(configFilePath, configValue.as_array());
+        Mantids30::DataFormat::JSON::writeConfigDirectory(configFilePath, configValue.as_array());
     }
     catch (const std::exception &)
     {

@@ -6,7 +6,7 @@
 
 #include "auditd_field.h"
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 
 #include <map>
 #include <set>

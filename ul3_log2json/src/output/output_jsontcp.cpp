@@ -76,7 +76,7 @@ void JsonTcpOutput::process()
         auto eventValue = pendingEvents.pop();
         if (eventValue)
         {
-            const auto payload = transmissionMode == 0 ? Mantids30::DataFormat::JSON::toString(*eventValue) + "\n" : UL3::JSON::toStyledString(*eventValue);
+            const auto payload = transmissionMode == 0 ? Mantids30::DataFormat::JSON::toString(*eventValue) + "\n" : Mantids30::DataFormat::JSON::toStyledString(*eventValue);
             // Keep the same serialized payload across reconnection attempts.
             while (!connection->writeString(payload))
             {

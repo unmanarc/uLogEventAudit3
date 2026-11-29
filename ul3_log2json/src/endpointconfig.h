@@ -1,7 +1,7 @@
 /** @file @brief Validated, persistent TCP endpoint definitions awaiting a service restart. */
 #pragma once
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <mutex>
 #include <string>
 

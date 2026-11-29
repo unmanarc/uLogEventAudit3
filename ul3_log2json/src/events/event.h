@@ -1,7 +1,7 @@
 /** @file @brief Common ownership and serialization contract for queued events. */
 #pragma once
 
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <cstdint>
 #include <ctime>
 #include <tuple>

@@ -1,6 +1,6 @@
 /** @file @brief Verify endpoint validation, pending changes and transactional persistence. */
 #include "endpointconfig.h"
-#include "../common/config_directory.h"
+#include <Mantids30/DataFormat/JSON/config_directory.h>
 
 #include <filesystem>
 #include <fstream>
@@ -23,7 +23,7 @@ static void require(bool condition, const char *message)
 /** @brief Read the complete persisted document for preservation checks. */
 static std::string read(const std::filesystem::path &path)
 {
-    return boost::json::serialize(UL3::JSON::readConfigDirectory(path.string()));
+    return boost::json::serialize(Mantids30::DataFormat::JSON::readConfigDirectory(path.string()));
 }
 
 /** @brief Require a rejected save to preserve the saved snapshot and file. */
@@ -140,67 +140,6 @@ static void check(const std::filesystem::path &directory, bool inputs)
     }
 }
 
-/** @brief Verify copied files, order, nested arrays, ignored files and all-or-nothing saves. */
-static void checkDirectory(const std::filesystem::path &directory)
-{
-    namespace fs = std::filesystem;
-    const auto path = directory / "collection.d";
-    fs::create_directory(path);
-    const boost::json::object first{{"name", "../first/λ"}, {"args", boost::json::array{"one", "two"}}};
-    const boost::json::object second{{"name", "second"}};
-    std::ofstream(path / "20-second.json") << second;
-    std::ofstream(path / "10-first.json") << first;
-    std::ofstream(path / "notes.txt") << "keep";
-    std::ofstream(path / "disabled.json.disabled") << "not JSON";
-    const boost::json::array expected{first, second};
-    require(UL3::JSON::readConfigDirectory(path.string()) == expected, "Copied file ordering changed");
-    UL3::JSON::writeConfigDirectory(path.string() + "/", {second, first});
-    require(UL3::JSON::readConfigDirectory(path.string()) == boost::json::array{second, first}, "Saved order changed");
-    require(fs::exists(path / "notes.txt") && fs::exists(path / "disabled.json.disabled"), "Unrelated files removed");
-    bool failed = false;
-    try
-    {
-        UL3::JSON::writeConfigDirectory(path.string(), {first, 42});
-    }
-    catch (const std::exception &)
-    {
-        failed = true;
-    }
-    require(failed && UL3::JSON::readConfigDirectory(path.string()) == boost::json::array{second, first},
-            "Partial save changed collection");
-    for (const auto &entry : fs::directory_iterator(directory))
-    {
-        require(entry.path().filename().string().find("collection.d.") != 0, "Staging directory leaked");
-    }
-    std::ofstream(path / "invalid.json") << "[]";
-    failed = false;
-    try
-    {
-        UL3::JSON::readConfigDirectory(path.string());
-    }
-    catch (const std::exception &)
-    {
-        failed = true;
-    }
-    require(failed, "Array document accepted in collection");
-    fs::remove(path / "invalid.json");
-    fs::create_symlink(path / "notes.txt", path / "link.json");
-    failed = false;
-    try
-    {
-        UL3::JSON::readConfigDirectory(path.string());
-    }
-    catch (const std::exception &)
-    {
-        failed = true;
-    }
-    require(failed, "Symlink JSON entry accepted");
-    fs::remove(path / "link.json");
-    UL3::JSON::writeConfigDirectory(path.string(), {});
-    require(UL3::JSON::readConfigDirectory(path.string()).empty(), "Last deletion left entries");
-    fs::remove_all(path);
-}
-
 /** @brief Run in an isolated directory and remove all test artifacts. */
 int main()
 {
@@ -213,7 +152,6 @@ int main()
     const std::filesystem::path directory(created);
     try
     {
-        checkDirectory(directory);
         check(directory, true);
         check(directory, false);
         std::filesystem::remove_all(directory);

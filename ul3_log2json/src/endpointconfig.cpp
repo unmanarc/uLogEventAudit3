@@ -1,6 +1,6 @@
 /** @file @brief Validate endpoint files and save GUI changes without replacing live workers. */
 #include "endpointconfig.h"
-#include "../../common/config_directory.h"
+#include <Mantids30/DataFormat/JSON/config_directory.h>
 
 #include <limits>
 #include <set>
@@ -89,7 +89,7 @@ boost::json::array EndpointConfig::validate(const boost::json::array &definition
 boost::json::array EndpointConfig::load(const std::string &file)
 {
     std::scoped_lock lock(mutex);
-    const auto definitions = validate(UL3::JSON::readConfigDirectory(file));
+    const auto definitions = validate(Mantids30::DataFormat::JSON::readConfigDirectory(file));
     path = file;
     saved = definitions;
     running = definitions;
@@ -112,7 +112,7 @@ void EndpointConfig::replace(const boost::json::array &definitions)
     }
     if (saved != validated)
     {
-        UL3::JSON::writeConfigDirectory(path, validated);
+        Mantids30::DataFormat::JSON::writeConfigDirectory(path, validated);
         saved = std::move(validated);
     }
 }

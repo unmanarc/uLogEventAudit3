@@ -5,7 +5,7 @@
 #pragma once
 
 #include "../events/auditd_event.h"
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 
 namespace UL3::LOG2JSON::Output {
 

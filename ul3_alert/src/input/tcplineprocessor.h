@@ -6,7 +6,7 @@
 
 #include <Mantids30/Protocol/LineRecv/linerecv.h>
 #include <atomic>
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <thread>
 
 namespace UL3::JSONALERT::Input {

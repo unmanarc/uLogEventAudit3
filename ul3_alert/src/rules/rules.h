@@ -15,7 +15,7 @@
 #include <shared_mutex>
 
 #include "action.h"
-#include <audit_json.h>
+#include <Mantids30/DataFormat/JSON/json.h>
 #include <boost/property_tree/ptree.hpp>
 
 namespace UL3::JSONALERT::Filters {
