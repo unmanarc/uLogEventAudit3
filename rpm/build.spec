@@ -80,21 +80,14 @@ ln -s . s390x-redhat-linux-gnu
 mkdir -vp $RPM_BUILD_ROOT/var/www
 cp -a ul3_web/var/www/ulogeventaudit3 $RPM_BUILD_ROOT/var/www
 mkdir -vp $RPM_BUILD_ROOT/etc/ulogeventaudit3
-cp -a ul3_web/etc/ulogeventaudit3/ul3_web $RPM_BUILD_ROOT/etc/ulogeventaudit3/
-cp -a ul3_log2json/etc/ulogeventaudit3/ul3_log2json $RPM_BUILD_ROOT/etc/ulogeventaudit3/
-cp -a ul3_alert/etc/ulogeventaudit3/ul3_alert $RPM_BUILD_ROOT/etc/ulogeventaudit3/
-chmod 600 $RPM_BUILD_ROOT/etc/ulogeventaudit3/ul3_web/snakeoil.key
-chmod 600 $RPM_BUILD_ROOT/etc/ulogeventaudit3/ul3_alert/*.d/*.json
-chmod 600 $RPM_BUILD_ROOT/etc/ulogeventaudit3/*/*.ini
-chmod 600 $RPM_BUILD_ROOT/etc/ulogeventaudit3/ul3_web/webserver.conf
+cp -a etc/ulogeventaudit3/. $RPM_BUILD_ROOT/etc/ulogeventaudit3/
+find $RPM_BUILD_ROOT/etc/ulogeventaudit3 -type f -exec chmod 600 {} +
 mkdir -vp $RPM_BUILD_ROOT/usr/lib/systemd/system
-cp ul3_web/etc/systemd/system/ul3_web.service $RPM_BUILD_ROOT/usr/lib/systemd/system/
-cp ul3_log2json/etc/systemd/system/ul3_log2json.service $RPM_BUILD_ROOT/usr/lib/systemd/system/
-cp ul3_alert/etc/systemd/system/ul3_alert.service $RPM_BUILD_ROOT/usr/lib/systemd/system/
+cp etc/systemd/system/*.service $RPM_BUILD_ROOT/usr/lib/systemd/system/
 chmod 644 $RPM_BUILD_ROOT/usr/lib/systemd/system/*.service
 %files
 %license LICENSE
-%doc
+%doc README.md BUILD.md CONFIGURATION.md
 %{_bindir}/ul3_alert
 %{_bindir}/ul3_log2json
 %{_bindir}/ul3_web
@@ -105,6 +98,11 @@ chmod 644 $RPM_BUILD_ROOT/usr/lib/systemd/system/*.service
 /usr/lib/systemd/system/ul3_web.service
 /usr/lib/systemd/system/ul3_log2json.service
 %post
+# Disable development debug logging only on initial installation; preserve it on upgrades.
+if [ "$1" -eq 1 ]; then
+    sed -i -E 's/^([[:space:]]*Debug[[:space:]]+)true([[:space:]]*)$/\1false\2/' \
+        /etc/ulogeventaudit3/services/*.conf
+fi
 %systemd_post ul3_alert.service
 %systemd_post ul3_web.service
 %systemd_post ul3_log2json.service

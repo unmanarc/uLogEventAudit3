@@ -59,3 +59,6 @@ Contributions are welcome! Please follow these guidelines:
 2. Implement your changes with thorough testing.
 3. Submit a pull request detailing the improvements or fixes made.
 
+
+All services share `/etc/ulogeventaudit3/`; see [Configuration](CONFIGURATION.md)
+for deployment variables, shared RPC credentials and TLS paths.

@@ -14,6 +14,13 @@ audit_target(audit_resource_sensing Mantids30_Protocol_FastRPC1 Mantids30_DataFo
 pkg_check_modules(Mantids30_Runtime_Sensing REQUIRED IMPORTED_TARGET Mantids30_Runtime_Sensing)
 target_link_libraries(audit_resource_sensing PUBLIC PkgConfig::Mantids30_Runtime_Sensing)
 target_include_directories(audit_resource_sensing PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/common")
+add_library(audit_configuration STATIC common/service_config.cpp)
+audit_target(audit_configuration Mantids30_Runtime_Service Mantids30_Runtime_Logs Mantids30_Core_Helpers)
+target_include_directories(audit_configuration PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/common")
+install(DIRECTORY etc/ulogeventaudit3 DESTINATION ${CMAKE_INSTALL_SYSCONFDIR}
+    FILE_PERMISSIONS OWNER_READ OWNER_WRITE)
+install(DIRECTORY etc/systemd/system/ DESTINATION lib/systemd/system
+    FILES_MATCHING PATTERN "*.service")
 add_subdirectory(ul3_alert)
 add_subdirectory(ul3_log2json)
 add_subdirectory(ul3_web)

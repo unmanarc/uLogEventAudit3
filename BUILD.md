@@ -15,6 +15,9 @@ cmake --build build/mantids30 -j
 
 Build and install `~/Devel/Projects/libs/libMantids30` first if it is not already
 installed. Set `PKG_CONFIG_PATH` to that installation's pkg-config directory.
+The WebRESTFul proxy must serialize transformed `Set-Cookie` headers before
+forwarding immutable responses; the integration test checks cookie isolation
+for the embedded `/login` portal.
 The library must provide `DataFormat/JSON/config_directory.h`, `toStyledString()`
 and the POSIX `Core/Helpers/AppExec::execWithInput()` API. JSON persistence,
 indented serialization and command stdin handling are supplied by libMantids30.
@@ -56,23 +59,26 @@ under `webroot/` and local vendor files under `global/assets/`. Node.js is only
 needed to refresh vendor files; there are no runtime CDN requests.
 
 The web resources install into `/var/www/ulogeventaudit3`; configuration goes into
-`/etc/ulogeventaudit3` with the options above. Service unit files install into
+`/etc/ulogeventaudit3` with the options above. All three executables use this
+same configuration root; see [CONFIGURATION.md](CONFIGURATION.md). Service unit files install into
 `lib/systemd/system` under the configured prefix.
 Configure credentials, certificates, origins and login URLs before enabling
 services; see [ul3_web/README.md](ul3_web/README.md).
 
 ## Local development installation
 
-After building into `build/devel-root`, run:
+After building into `~/Devel/builds/uLogEventAudit3`, run:
 
 ```bash
 python3 tools/setup-dev.py
 ```
 
 This prepares `~/Devel/ROOT/etc/ulogeventaudit3`, links the web tree and binaries
-to this checkout, generates a local TLS certificate and RPC keys, and creates
+to this checkout, generates a local HTTPS certificate and RPC PSKs, and creates
 `~/Devel/ROOT/bin/ul3_{web,alert,log2json}-dev` launchers. Existing configuration
-and credentials are preserved. Use `--prefix` or `--build-dir` to override paths.
+and credentials in the unified layout are preserved. The generator writes
+shared deployment values to `appvars.conf`, service settings to `services/`,
+certificates and private keys to `ssl/`, and GUI-managed collections to `managed/`. Use `--prefix` or `--build-dir` to override paths.
 The prefix must already contain libMantids30 and the uFastAuthD3 CA at
 `etc/ufastauthd3/tls/ca.crt`.
 
@@ -135,9 +141,10 @@ node tests/web_client.test.js
 ```
 
 The test uses the three real executables, a temporary APISync HTTP fixture and
-new TLS certificates. It checks authentication, scopes, CSRF, rendering,
-service connections, JSON arguments, configuration writes, 64-bit event IDs
-and action argument path substitutions. It opens only
+an HTTPS certificate. It checks authentication, scopes, CSRF, rendering,
+DHE-PSK service connections and rejection of incorrect RPC keys, unknown identities,
+certificate fallback and non-DHE PSK suites. It also checks JSON arguments,
+configuration writes, 64-bit event IDs and action argument path substitutions. It opens only
 local ports and modifies temporary files. Python 3 and the OpenSSL CLI are
 required; the browser client check requires Node.js. The fixture does not replace testing the configured uFastAuthD3 login
 portal, callback and refresh flow in a deployment.

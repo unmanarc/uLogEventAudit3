@@ -9,10 +9,27 @@
 #include <Mantids30/Runtime/Logs/rpclog.h>
 #include <Mantids30/Server/WebRESTFul/engine.h>
 #include <boost/property_tree/ptree.hpp>
+#include <map>
+#include <string>
 namespace UL3::WEB {
 /** @brief Hold the configuration, logs and shared resources used by this service. */
 struct Globals
 {
+    /** @brief Copy literal deployment variables for configuration placeholder expansion. */
+    static std::map<std::string, std::string> getAppVars()
+    {
+        std::map<std::string, std::string> vars;
+        if (const auto appVars = config.get_child_optional("AppVars"))
+        {
+            // Match uFastAuthD3: preserve case and leave values unexpanded.
+            for (const auto &variable : *appVars)
+            {
+                vars.emplace(variable.first, variable.second.get_value<std::string>());
+            }
+        }
+        return vars;
+    }
+
     inline static boost::property_tree::ptree config;
     inline static std::shared_ptr<Mantids30::Runtime::Logs::AppLog> appLog;
     inline static std::shared_ptr<Mantids30::Runtime::Logs::RPCLog> rpcLog;

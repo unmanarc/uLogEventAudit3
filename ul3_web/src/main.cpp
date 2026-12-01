@@ -3,6 +3,7 @@
  * @brief Implementation for ul3_web/src/main.
  */
 #include "globals.h"
+#include "service_config.h"
 #include "resource_sensing.h"
 #include "rpcserverimpl.h"
 #include "webserverimpl.h"
@@ -30,7 +31,7 @@ public:
         globalArguments->softwareDescription = PROJECT_DESCRIPTION;
         globalArguments->addAuthor({"Aarón Mizrachi", "aaron@unmanarc.com"});
         globalArguments->setVersion(atoi(PROJECT_VER_MAJOR), atoi(PROJECT_VER_MINOR), atoi(PROJECT_VER_PATCH), "stable");
-        globalArguments->addCommandLineOption("Service", 'c', "config-dir", "Configuration directory", "/etc/ulogeventaudit3/ul3_web", Core::Memory::Abstract::Var::Type::STRING);
+        globalArguments->addCommandLineOption("Service", 'c', "config-dir", "Configuration directory", "/etc/ulogeventaudit3", Core::Memory::Abstract::Var::Type::STRING);
     }
     /**
      * @brief Load service configuration and initialize resources before worker startup.
@@ -42,7 +43,7 @@ public:
         Network::Sockets::Socket_TLS::prepareTLS();
         auto configDirectory = std::filesystem::absolute(globalArguments->getCommandLineOptionValue("config-dir")->toString());
         auto initialLog = ConfigBuilder::Runtime_Logs::Builder::createInitLog();
-        auto config = Config::Loader::loadSecureApplicationConfig(initialLog.get(), configDirectory.c_str(), "webserver.conf");
+        auto config = UL3::Configuration::loadServiceConfig(initialLog.get(), configDirectory, "webserver.conf", false);
         if (!config)
         {
             return false;
@@ -51,6 +52,10 @@ public:
         LOG_APP = ConfigBuilder::Runtime_Logs::Builder::createAppLog(*config);
         LOG_RPC = ConfigBuilder::Runtime_Logs::Builder::createRPCLog(*config);
         std::filesystem::current_path(configDirectory);
+        if (!UL3::Configuration::createConfigDirectories(LOG_APP.get(), {"managed"}))
+        {
+            return false;
+        }
         try
         {
             UL3::ResourceSensing::instance().start(Globals::config, "web");

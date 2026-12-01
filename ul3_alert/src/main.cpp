@@ -8,6 +8,8 @@
 #include <Mantids30/Network/Sockets/socket_tls.h>
 
 #include "globals.h"
+#include "service_config.h"
+#include "rpc_psk.h"
 #include "resource_sensing.h"
 #include "rpcimpl.h"
 #include <config.h>
@@ -77,7 +79,7 @@ public:
                                               'c',
                                               "config-dir",
                                               "Configuration directory",
-                                              "/etc/ulogeventaudit3/" + globalArguments->getDaemonName(),
+                                              "/etc/ulogeventaudit3",
                                               Mantids30::Core::Memory::Abstract::Var::Type::STRING);
     }
 
@@ -103,48 +105,12 @@ public:
         // start program.
         initLog.log(__func__, "", "", Logs::INFO, 2048, "Starting... (Build date %s %s), PID: %" PRIi32, __DATE__, __TIME__, getpid());
         initLog.log0(__func__, Logs::INFO, "Using config dir: %s", configDirectory.c_str());
-        initLog.log0(__func__, Logs::INFO, "Loading configuration: %s", (configDirectory + "/config.ini").c_str());
-
-        boost::property_tree::ptree mainConfig;
-
-        if (access(configDirectory.c_str(), R_OK))
+        const auto config = UL3::Configuration::loadServiceConfig(&initLog, configDirectory, "alerts.conf");
+        if (!config)
         {
-            initLog.log0(__func__, Logs::CRITICAL, "Missing configuration dir: %s", configDirectory.c_str());
             return false;
         }
-
-        chdir(configDirectory.c_str());
-
-        if (!access((configDirectory + "/config.ini").c_str(), R_OK))
-        {
-            struct stat fileStatus{};
-            // Check file properties...
-            if (stat((configDirectory + "/config.ini").c_str(), &fileStatus) != 0)
-            {
-                initLog.log0(__func__, Logs::CRITICAL, "Unable to read configuration file properties");
-                return false;
-            }
-
-            const mode_t filePermissions = fileStatus.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO);
-
-            if (filePermissions != 0600)
-            {
-                initLog.log0(__func__, Logs::WARNING, "config.ini file permissions are not 0600 and API key may be exposed, changing...");
-
-                if (chmod((configDirectory + "/config.ini").c_str(), 0600))
-                {
-                    initLog.log0(__func__, Logs::CRITICAL, "Configuration file permissions can't be changed to 0600");
-                    return false;
-                }
-                initLog.log0(__func__, Logs::INFO, "config.ini file permissions changed to 0600");
-            }
-            boost::property_tree::ini_parser::read_ini(configDirectory + "/config.ini", mainConfig);
-        }
-        else
-        {
-            initLog.log0(__func__, Logs::CRITICAL, "Missing configuration: %s", (configDirectory + "/config.ini").c_str());
-            return false;
-        }
+        const auto &mainConfig = *config;
 
         *(Globals::getMainConfig()) = mainConfig;
 
@@ -160,9 +126,24 @@ public:
         LOG_APP->enableAttributeNameLogging = false;
         LOG_APP->setDebug(Globals::getMainConfig()->get<bool>("Logs.Debug", false));
 
-        Input::Inputs::setConfigFilePath(Globals::getMainConfig()->get<std::string>("Input.InputsPath", "inputs.d"));
-        Filters::Rules::setRulesFilePath(Globals::getMainConfig()->get<std::string>("Filters.RulesPath", "rules.d"));
-        Filters::Rules::setActionsFilePath(Globals::getMainConfig()->get<std::string>("Filters.ActionsPath", "actions.d"));
+        if (!UL3::RPCSecurity::isValidPSK(mainConfig.get<std::string>("RPCConnector.PSK", "")))
+        {
+            LOG_APP->log0(__func__, Logs::CRITICAL, "Configure a non-placeholder RPC PSK with 32..128 non-whitespace ASCII characters");
+            return false;
+        }
+
+        if (!UL3::Configuration::createConfigDirectories(LOG_APP,
+                {"managed",
+                 mainConfig.get<std::string>("Input.InputsPath", "managed/alert-inputs.d"),
+                 mainConfig.get<std::string>("Filters.RulesPath", "managed/rules.d"),
+                 mainConfig.get<std::string>("Filters.ActionsPath", "managed/actions.d")}))
+        {
+            return false;
+        }
+
+        Input::Inputs::setConfigFilePath(Globals::getMainConfig()->get<std::string>("Input.InputsPath", "managed/alert-inputs.d"));
+        Filters::Rules::setRulesFilePath(Globals::getMainConfig()->get<std::string>("Filters.RulesPath", "managed/rules.d"));
+        Filters::Rules::setActionsFilePath(Globals::getMainConfig()->get<std::string>("Filters.ActionsPath", "managed/actions.d"));
 
         Filters::Rules::setEvaluationQueueMaxSize(Globals::getMainConfig()->get<size_t>("Filters.QueueSize", 100000));
         Filters::Rules::setQueuePushTimeoutMs(Globals::getMainConfig()->get<uint64_t>("Filters.QueueMaxPushWaitTimeInMS", 0));

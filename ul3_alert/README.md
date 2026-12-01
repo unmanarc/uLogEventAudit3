@@ -26,7 +26,7 @@ The filtering functionality in ul3_alert leverages **JSONPath** integrated with 
 
 ### Inputs Configuration
 
-The directory **/etc/ulogeventaudit3/ul3_alert/inputs.d/** stores one input object per `.json` file for receiving incoming JSON lines.
+The directory **/etc/ulogeventaudit3/managed/alert-inputs.d/** stores one input object per `.json` file for receiving incoming JSON lines.
 
 #### Example input Configuration File:
 ```json
@@ -47,7 +47,7 @@ Open **Rules & alerts → Inputs** to inspect saved listeners and running client
 
 ### Actions Configuration
 
-Actions are stored in **/etc/ulogeventaudit3/ul3_alert/actions.d/**. Open
+Actions are stored in **/etc/ulogeventaudit3/managed/actions.d/**. Open
 **Rules & alerts → Actions** to add or edit an action and select **Run command**,
 **HTTP POST**, or **Telegram message**. Each rule references the action's unique
 `name`; the existing rule operations `EXEC` and `EXECANDABORT` work with all three
@@ -160,8 +160,11 @@ text. Failed validation, saves and reloads preserve the running actions.
 ### Integration Steps:
 
 1. **Configure Alerts:**
-   Edit the file located at **/etc/ulogeventaudit3/ul3_alert/config.ini** and set the following parameters under the `[RPCConnector]` section:
-   - **AlertsApiKey**: change this for the same PSK in **/etc/ulogeventaudit3/ul3_web/config.ini**
+   Edit `/etc/ulogeventaudit3/appvars.conf` and set `AlertsPSK`, `RPCServerHost`,
+   and `RPCPort`. Use a randomly generated 64-character hexadecimal PSK
+   (`python3 -c 'import secrets; print(secrets.token_hex(32))'`). All services read
+   this same file; the web server uses the matching PSK automatically. Internal
+   RPC uses TLS 1.2 DHE-PSK and requires no certificates or CA files.
 
 2. **Enable and restart Services:**
    Apply the configuration changes and enable the required services:
@@ -186,11 +189,12 @@ text. Failed validation, saves and reloads preserve the running actions.
 Configuration collections use one JSON object per `.json` file. Copy an object file
 into the matching directory to reuse it, then reload or restart the service as
 required for that collection. Only immediate regular `.json` files are loaded,
-in lexicographic filename order. Missing or empty directories contain no entries.
+in lexicographic filename order. Services create missing configured directories recursively at startup; empty directories contain no entries.
 Other extensions (for example `.json.disabled`) are ignored and preserved on save.
 
-The converter uses `inputs.d/`, `outputs.d/` and `syslog_modules.d/`. The alert engine
-uses `inputs.d/`, `rules.d/` and `actions.d/`; each rule contains its filter expression.
+All GUI-managed collections live under `/etc/ulogeventaudit3/managed/`. The converter uses
+`syslog-inputs.d/`, `outputs.d/` and `syslog_modules.d/`. The alert engine uses
+`alert-inputs.d/`, `rules.d/` and `actions.d/`; each rule contains its filter expression.
 Nested arrays such as command `args` remain part of their containing object.
 Definitions must retain unique IDs or names where required by their schema.
 
@@ -198,5 +202,5 @@ GUI saves generate filenames such as `00000000-alerts.json`, using the entry's I
 or name and a numeric prefix to preserve order, including rule moves. File names
 may change on save. Files are private (0600); the service account needs write
 access to the parent directory to atomically replace the collection. REST payloads
-continue to use arrays. Existing INI path keys now refer to directories; legacy
-array files are no longer loaded.
+continue to use arrays. Paths in `services/` refer to these collection directories; legacy array files
+and per-program INI configurations are no longer loaded.

@@ -1,0 +1,11 @@
+{
+   "id": "alerts",
+   "Description": "Output for Alert Engine",
+   "Host": "127.0.0.1",
+   "Port": 9999,
+   "TransmissionMode": 0,
+   "TimeoutSecs": 10,
+   "ReconnectSleepTimeInSecs": 3,
+   "MaxQueuedItems": 500000,
+   "QueuePushTimeoutInMS": 0
+}

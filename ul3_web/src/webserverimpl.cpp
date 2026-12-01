@@ -4,6 +4,7 @@
  */
 #include "webserverimpl.h"
 #include "globals.h"
+#include <Mantids30/Core/Helpers/propertytree.h>
 #include <uFastAuthD3/APISync/apisync.h>
 #include <uFastAuthD3/ConfigBuilder/DataFormat_JWT/config_builder.h>
 #include <Mantids30/ConfigBuilder/Server_WebRESTFul/config_builder.h>
@@ -16,7 +17,17 @@ using namespace Mantids30;
 using namespace UL3::WEB;
 using namespace Server::WebRESTFul;
 using namespace Protocol::HTTP;
-namespace {
+namespace UL3::WEB::Endpoints {
+/** @brief Resolve APISync values before calling its non-template-aware loader. */
+void resolveSyncVariables(boost::property_tree::ptree &config, const std::map<std::string, std::string> &vars)
+{
+    config.data() = Core::Helpers::PropertyTree::get<std::string>(config, "", vars);
+    for (auto &child : config)
+    {
+        resolveSyncVariables(child.second, vars);
+    }
+}
+
 /** @brief Endpoint-owned prefixes keep read and write RPC permissions separate. */
 std::string statsScope = "stats";
 std::string controlScope = "control";
@@ -229,9 +240,10 @@ static APIReturn forward(void *context, const RESTful::RequestContext &request, 
                   std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
     return response;
 }
-} // namespace
+} // namespace UL3::WEB::Endpoints
 bool WebServerImpl::createWebServer()
 {
+    using namespace UL3::WEB::Endpoints;
     const auto webConfig = Globals::config.get_child_optional("WebService");
     if (!webConfig || !webConfig->get_child_optional("APISync"))
     {
@@ -240,15 +252,21 @@ bool WebServerImpl::createWebServer()
     }
     const char *apiKeyEnvironment = std::getenv("UL3_API_KEY");
     const char *appNameEnvironment = std::getenv("UL3_APP");
-    const std::string apiKey = apiKeyEnvironment ? apiKeyEnvironment : Globals::config.get<std::string>("Authentication.APIKey", "");
-    const std::string appName = appNameEnvironment ? appNameEnvironment : Globals::config.get<std::string>("Authentication.AppName", "ULOGEVENTAUDIT3");
+    auto templateVariables = Globals::getAppVars();
+    const std::string apiKey = apiKeyEnvironment ? apiKeyEnvironment : Core::Helpers::PropertyTree::get<std::string>(Globals::config, "Authentication.APIKey", "", templateVariables);
+    const std::string appName = appNameEnvironment ? appNameEnvironment : Core::Helpers::PropertyTree::get<std::string>(Globals::config, "Authentication.AppName", "ULOGEVENTAUDIT3", templateVariables);
     if (apiKey.empty() || boost::starts_with(apiKey, "REPLACEME") || appName.empty())
     {
         LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "Configure UL3_API_KEY for uFastAuthD3 APISync");
         return false;
     }
-    std::map<std::string, std::string> templateVariables{{"APIKEY", apiKey}, {"APP", appName}};
-    Globals::webServer.reset(ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(*webConfig,
+    // Runtime credentials take precedence over AppVars with these reserved names.
+    templateVariables["APIKEY"] = apiKey;
+    templateVariables["APP"] = appName;
+    // Both JWT discovery and access-control synchronization must use the same endpoint.
+    auto resolvedWebConfig = *webConfig;
+    resolveSyncVariables(resolvedWebConfig.get_child("APISync"), templateVariables);
+    Globals::webServer.reset(ConfigBuilder::Server_WebRESTFul::Builder::createRESTfulEngine(resolvedWebConfig,
                                                                                             LOG_APP,
                                                                                             LOG_RPC,
                                                                                             appName,
@@ -262,14 +280,14 @@ bool WebServerImpl::createWebServer()
     }
     // Remote JWT discovery belongs to uFastAuthD3; configure it before starting listeners.
     Globals::webServer->config.jwtValidator = uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(
-        LOG_APP.get(), *webConfig, "JWT", templateVariables);
+        LOG_APP.get(), resolvedWebConfig, "JWT", templateVariables);
     if (!Globals::webServer->config.jwtValidator)
     {
         LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "JWT validator configuration failed");
         return false;
     }
     uFastAuthD3::APISync::APISyncParameters syncParameters;
-    syncParameters.loadFromInfoTree(webConfig->get_child("APISync"));
+    syncParameters.loadFromInfoTree(resolvedWebConfig.get_child("APISync"));
     auto syncResult = uFastAuthD3::APISync::updateAccessControlContext(
         LOG_APP.get(),
         &syncParameters,

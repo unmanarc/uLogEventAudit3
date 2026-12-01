@@ -1,3 +1,16 @@
+add_executable(rpc_psk_test rpc_psk_test.cpp)
+audit_target(rpc_psk_test)
+add_test(NAME rpc_psk COMMAND rpc_psk_test)
+
+add_executable(service_config_test service_config_test.cpp)
+target_link_libraries(service_config_test PRIVATE audit_configuration)
+target_compile_definitions(service_config_test PRIVATE
+    AUDIT_CONFIG_SOURCE="${CMAKE_SOURCE_DIR}/etc/ulogeventaudit3")
+audit_target(service_config_test Mantids30_Runtime_Service Mantids30_Core_Helpers)
+add_test(NAME service_config COMMAND service_config_test)
+set_tests_properties(service_config PROPERTIES
+    ENVIRONMENT "LD_LIBRARY_PATH=${Mantids30_Core_Helpers_LIBDIR}:$ENV{LD_LIBRARY_PATH}")
+
 add_executable(audit_modernization_test
     modernization_test.cpp
     ../ul3_log2json/src/events/auditd_field.cpp

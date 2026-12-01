@@ -26,6 +26,8 @@ import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = 'integration-only-secret-with-at-least-32-bytes'
+ALERTS_PSK = 'integration-alerts-literal_PSK-0123456789'
+LOG2JSON_PSK = 'integration-converter-literal_PSK-0123456789'
 
 
 def read_collection(path):
@@ -61,11 +63,46 @@ def token(scopes, app='ULOGEVENTAUDIT3', expired=False, subject='test-user'):
 
 class AppSync(http.server.BaseHTTPRequestHandler):
     requests = []
+    audit_origin = ""
 
     def log_message(self, *args):
         pass
 
+    def do_GET(self):
+        """Model embedded portal responses to check the real proxy's routing and cookies."""
+        assert self.headers.get('x-api-key') == 'integration-app-key'
+        assert self.headers.get('Origin') == self.audit_origin
+        if self.path == '/retokenize/':
+            self.send_response(302)
+            self.send_header('Location', '/login/?loggedIn=false')
+            payload = b''
+        elif self.path == '/logout/':
+            self.send_response(302)
+            self.send_header('Location', '/')
+            self.send_header('Set-Cookie', 'PortalSession=; Path=/; Max-Age=0; Secure; HttpOnly')
+            payload = b''
+        else:
+            assert self.path in ('/', '/assets/probe.js'), self.path
+            self.send_response(200)
+            self.send_header('Set-Cookie', 'PortalSession=fixture; Path=/; Secure; HttpOnly')
+            payload = b'embedded login fixture'
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_POST(self):
+        if self.path == '/api/v1/callback':
+            # Verify callback transport and cookie paths, not uFastAuthD3 token validation.
+            assert self.headers.get('x-api-key') == 'integration-app-key'
+            assert self.headers.get('Origin') == self.audit_origin
+            self.rfile.read(int(self.headers['Content-Length']))
+            payload = b'{"callback":"embedded"}'
+            self.send_response(200)
+            self.send_header('Set-Cookie', 'AccessToken=fixture; Path=/; Secure; HttpOnly')
+            self.send_header('Content-Length', str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         assert body['APIKEY'] == 'integration-app-key'
         assert 'APP=ULOGEVENTAUDIT3' in self.path
@@ -108,37 +145,66 @@ def main():
                             '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'],
                            check=True, capture_output=True)
             web_port, rpc_port, alert_port, input_port = [free_port() for _ in range(4)]
+            # Exercise the shipped login/proxy configuration, with plain HTTP fixture upstreams.
+            sample = (ROOT/'etc/ulogeventaudit3/services/webserver.conf').read_text()
+            embedded_config = sample[sample.index('    Proxies\n'):sample.index('\n}\n\n; OS')]
+            embedded_config = embedded_config.replace('UseTLS true', 'UseTLS false')
+            AppSync.audit_origin = f'https://localhost:{web_port}'
             config = f'''
 Logs {{ ShowColors false ShowDate false }}
 ResourceMonitor {{ SamplesPerSeries 2 }}
-Authentication {{ AppName ULOGEVENTAUDIT3 APIKey integration-app-key }}
+AppVars {{
+    ApplicationName ULOGEVENTAUDIT3
+    ApplicationKey integration-app-key
+    AlertsPSK {ALERTS_PSK}
+    Log2JSONPSK {LOG2JSON_PSK}
+    AuthHost 127.0.0.1
+    AuthHandlerPort {server.server_port}
+    LoginPortalPort {server.server_port}
+    RPCPort {rpc_port}
+    RPCServerHost localhost
+    ResourceSamplesPerSeries 2
+    WebPort {web_port}
+    SyncPort {server.server_port}
+    TLSCert {tmp}/server.crt
+    TLSKey {tmp}/server.key
+    WebRoot {ROOT}/ul3_web/var/www/ulogeventaudit3
+    AuditURL https://localhost:{web_port}
+    APP ignored-app-name
+    APIKEY ignored-app-key
+}}
+Authentication {{ AppName %ApplicationName% APIKey %ApplicationKey% }}
 RPCServer {{
-    AlertsApiKey integration-alert-key
-    Log2JSONApiKey integration-log-key
+    AlertsPSK %AlertsPSK%
+    Log2JSONPSK %Log2JSONPSK%
     ListenAddr 127.0.0.1
-    ListenPort {rpc_port}
-    CertFile {tmp}/server.crt
-    KeyFile {tmp}/server.key
+    ListenPort %RPCPort%
 }}
 WebService {{
     Listener_TLS {{
         Protocol TLS
         ListenAddr 127.0.0.1
-        ListenPort {web_port}
-        TLS {{ CertFile {tmp}/server.crt KeyFile {tmp}/server.key }}
+        ListenPort %WebPort%
+        TLS {{ CertFile %TLSCert% KeyFile %TLSKey% }}
     }}
     Logs {{ Dir {tmp} File access.log }}
-    ResourcesPath {ROOT}/ul3_web/var/www/ulogeventaudit3/webroot
-    OverlappedDirectories {{ /assets {{ Path {ROOT}/ul3_web/var/www/ulogeventaudit3/global/assets }} }}
+    ResourcesPath %WebRoot%/webroot
+    OverlappedDirectories {{ /assets {{ Path %WebRoot%/global/assets }} }}
     JWT {{ UseAPISync true }}
-    APISync {{ APISyncHost 127.0.0.1 APISyncPort {server.server_port} UseTLS false }}
-    API {{ Origins https://localhost:{web_port} }}
+    APISync {{ APISyncHost %AuthHost% APISyncPort %SyncPort% UseTLS false }}
+    API {{ Origins %AuditURL% }}
     Threads {{ UseThreadPool false MaxConcurrentClients 32 }}
-    Redirections {{ /login https://login.example.test/ }}
+{embedded_config}
 }}
 '''
-            (tmp/'webserver.conf').write_text(config)
-            (tmp/'webserver.conf').chmod(0o600)
+            # Every daemon reads the same private deployment file and configuration root.
+            shared_start = config.index('AppVars {')
+            shared_end = config.index('\nAuthentication')
+            (tmp/'appvars.conf').write_text(config[shared_start:shared_end])
+            (tmp/'appvars.conf').chmod(0o600)
+            (tmp/'services').mkdir()
+            (tmp/'services/webserver.conf').write_text(config[:shared_start] + config[shared_end:])
+            (tmp/'services/webserver.conf').chmod(0o600)
 
             def launch(name, directory):
                 log = open(tmp/(name+'.log'), 'w+')
@@ -148,10 +214,21 @@ WebService {{
                 processes.append(proc)
                 return proc
 
+            # Duplicate identities must not collapse onto one shared secret at server startup.
+            shared_file = tmp/'appvars.conf'
+            shared_config = shared_file.read_text()
+            shared_file.write_text(shared_config.replace(LOG2JSON_PSK, ALERTS_PSK))
+            rejected = subprocess.run([str(args.build_dir.resolve()/'ul3_web/ul3_web'), '-c', str(tmp)],
+                                      text=True, capture_output=True, timeout=10)
+            diagnostic = rejected.stdout + rejected.stderr
+            assert rejected.returncode != 0 and 'Configure distinct RPC PSKs' in diagnostic, diagnostic
+            assert ALERTS_PSK not in diagnostic
+            shared_file.write_text(shared_config)
+
             launch('ul3_web', tmp)
             context = ssl.create_default_context(cafile=str(tmp/'server.crt'))
 
-            def request(path, jwt=None, method='GET', data=None, csrf=None):
+            def request(path, jwt=None, method='GET', data=None, csrf=None, include_headers=False):
                 conn = http.client.HTTPSConnection('localhost', web_port, context=context, timeout=5)
                 headers = {'User-Agent': 'curl/8.0', 'Origin': f'https://localhost:{web_port}'}
                 if jwt:
@@ -166,6 +243,8 @@ WebService {{
                 conn.request(method, path, body, headers)
                 response = conn.getresponse()
                 result = response.status, response.read().decode()
+                if include_headers:
+                    result += (dict(response.getheaders()),)
                 conn.close()
                 return result
 
@@ -190,6 +269,22 @@ WebService {{
 
             admin, reader = token(['stats', 'control']), token(['stats'])
             eventually(lambda: request('/api/v1/session', admin)[0] == 200, 'web startup / APISync')
+            assert (tmp/'managed').is_dir(), 'Web startup must create the managed root'
+            # Unauthenticated navigation, portal assets and callback transport stay on this origin.
+            status, _, headers = request('/', include_headers=True)
+            assert status == 302 and headers['Location'] == '/auth/retokenize/', (status, headers)
+            status, _, headers = request('/auth/retokenize/', include_headers=True)
+            assert status == 302 and headers['Location'] == '/login/?loggedIn=false', (status, headers)
+            for path in ['/login/', '/login/assets/probe.js']:
+                status, body, headers = request(path, include_headers=True)
+                assert status == 200 and body == 'embedded login fixture', (path, status, body)
+                assert re.search(r'Path=/login/?(?:;|$)', headers['Set-Cookie'], re.I), headers
+            status, body, headers = request('/auth/api/v1/callback', method='POST', data={}, include_headers=True)
+            assert status == 200 and json.loads(body)['callback'] == 'embedded', (status, body)
+            assert re.search(r'Path=/(?:;|$)', headers['Set-Cookie'], re.I), headers
+            status, _, headers = request('/login/logout/', include_headers=True)
+            assert status == 302 and headers['Location'] == '/', (status, headers)
+            assert re.search(r'Path=/login/?(?:;|$)', headers['Set-Cookie'], re.I), headers
             status, payload = request('/api/v1/session', admin)
             assert json.loads(payload)['csrfToken'] == 'test-csrf-id'
             for jwt in (None, admin+'bad', token(['stats'], app='OTHER'), token(['stats'], expired=True)):
@@ -306,34 +401,52 @@ WebService {{
                         subprocess.run(['node', '--check'], input='\n'.join(scripts), text=True,
                                        capture_output=True, check=True)
 
-            # Start actual alert and converter backends with empty temporary configurations.
-            for name, key_name, key in [('ul3_alert', 'AlertsApiKey', 'integration-alert-key'),
-                                        ('ul3_log2json', 'Log2JSONApiKey', 'integration-log-key')]:
-                directory = tmp/name
-                directory.mkdir()
-                shutil.copy(tmp/'server.crt', directory/'rpcca.crt')
-                ini = (ROOT/name/'etc/ulogeventaudit3'/name/'config.ini').read_text()
-                ini = ini.replace('RemoteAddr=audit.localhost', 'RemoteAddr=localhost')
-                ini = ini.replace('RemotePort=33001', f'RemotePort={rpc_port}')
-                ini = re.sub(key_name+'=.*', key_name+'='+key, ini)
-                ini = ini.replace('ToSyslog=true', 'ToSyslog=false')
-                ini = ini.replace('SamplesPerSeries=300', 'SamplesPerSeries=2')
-                (directory/'config.ini').write_text(ini)
-                (directory/'config.ini').chmod(0o600)
-                if name == 'ul3_alert':
-                    for collection in ['rules.d', 'actions.d']:
-                        write_collection(directory/collection, [])
-                    write_collection(directory/'inputs.d', [{'Description':'test input', 'ListenAddr':'127.0.0.1', 'ListenPort':alert_port, 'id':'test-input'}])
+            def probe_rpc_psk(identity, key, *, accepted=False, cipher='DHE-PSK-AES256-GCM-SHA384', protocol='-tls1_2'):
+                """Use an independent OpenSSL client to verify RPC handshake authentication."""
+                command = ['openssl', 's_client', '-connect', f'localhost:{rpc_port}', protocol,
+                           '-cipher', cipher, '-brief', '-no_ign_eof']
+                if identity is not None:
+                    # libMantids30 treats configured PSKs as literal text; OpenSSL expects key bytes in hex.
+                    command += ['-psk_identity', identity, '-psk', key.encode().hex()]
+                result = subprocess.run(command, input='', text=True, capture_output=True, timeout=10)
+                diagnostic = result.stdout + result.stderr
+                if accepted:
+                    assert result.returncode == 0 and 'CONNECTION ESTABLISHED' in diagnostic, diagnostic
+                    assert 'TLSv1.2' in diagnostic and cipher in diagnostic, diagnostic
                 else:
-                    write_collection(directory/'inputs.d', [{
+                    assert result.returncode != 0 and 'CONNECTION ESTABLISHED' not in diagnostic, diagnostic
+
+            # Wrong keys, unknown identities and certificate/plain-PSK fallback must fail during TLS.
+            probe_rpc_psk('ALERTS', LOG2JSON_PSK)
+            probe_rpc_psk('LOG2JSON', ALERTS_PSK)
+            probe_rpc_psk('UNKNOWN', ALERTS_PSK)
+            probe_rpc_psk(None, '', cipher='ECDHE-RSA-AES256-GCM-SHA384')
+            probe_rpc_psk('ALERTS', ALERTS_PSK, cipher='PSK-AES256-GCM-SHA384')
+            probe_rpc_psk('ALERTS', ALERTS_PSK, protocol='-tls1_3')
+            probe_rpc_psk('ALERTS', ALERTS_PSK, accepted=True)
+            probe_rpc_psk('LOG2JSON', LOG2JSON_PSK, accepted=True)
+            eventually(lambda: request('/api/v1/session', admin)[0] == 200, 'web remains available after rejected RPC handshakes')
+
+            # Start actual alert and converter backends with empty temporary configurations.
+            for name, service_file in [('ul3_alert', 'alerts.conf'), ('ul3_log2json', 'log2json.conf')]:
+                directory = tmp
+                source = ROOT/'etc/ulogeventaudit3/services'/service_file
+                (directory/'services'/service_file).write_text(source.read_text())
+                (directory/'services'/service_file).chmod(0o600)
+                if name == 'ul3_alert':
+                    write_collection(directory/'managed/alert-inputs.d', [{'Description':'test input', 'ListenAddr':'127.0.0.1', 'ListenPort':alert_port, 'id':'test-input'}])
+                else:
+                    write_collection(directory/'managed/syslog-inputs.d', [{
                         'id': 'syslog-test', 'Description': 'Test syslog input',
                         'ListenAddr': '127.0.0.1', 'ListenPort': input_port}])
-                    write_collection(directory/'outputs.d', [{
+                    write_collection(directory/'managed/outputs.d', [{
                         'id': 'alerts-test', 'Description': 'Test alert output',
                         'Host': '127.0.0.1', 'Port': alert_port, 'TransmissionMode': 0}])
                 launch(name, directory)
-            eventually(lambda: rpc('ALERTS', 'stats.SystemStats', jwt=reader)[0] == 200, 'alert backend TLS / FastRPC1')
-            eventually(lambda: rpc('LOG2JSON', 'stats.Inputs', jwt=reader)[0] == 200, 'converter TLS / FastRPC1')
+            eventually(lambda: rpc('ALERTS', 'stats.SystemStats', jwt=reader)[0] == 200, 'alert backend DHE-PSK / FastRPC1')
+            eventually(lambda: rpc('LOG2JSON', 'stats.Inputs', jwt=reader)[0] == 200, 'converter DHE-PSK / FastRPC1')
+            for collection in ['rules.d', 'actions.d', 'syslog_modules.d']:
+                assert (tmp/'managed'/collection).is_dir(), 'Service startup must create missing collections: '+collection
             # The endpoint chooses the namespace even when the body supplies another scope.
             assert request('/api/v1/remote.stats', reader, 'POST',
                            {'target': 'ALERTS', 'method': 'ReloadApp', 'scope': 'control'})[0] == 502
@@ -403,7 +516,7 @@ WebService {{
                 result = json.loads(body)
                 assert status == 200 and result['ok'] and result['modified'] and result['restartRequired'], body
                 assert result[kind] == changed
-                file = tmp/'ul3_log2json'/(kind+'.d')
+                file = tmp/'managed'/('syslog-inputs.d' if kind == 'inputs' else kind+'.d')
                 assert read_collection(file) == changed
                 other = 'outputs' if kind == 'inputs' else 'inputs'
                 assert json.loads(rpc('LOG2JSON', 'stats.Read'+('InputsFileConfig' if other == 'inputs' else 'OutputsFileConfig'), reader)[1])['restartRequired']
@@ -437,8 +550,8 @@ WebService {{
             assert all(added_input[key] == value for key, value in new_input.items()), body
             status, body = rpc('ALERTS', 'control.RemInputFromFileConfig', jwt=admin, data={'id': added_input['id']}, csrf='test-csrf-id')
             assert status == 200 and json.loads(body) is True, (status, body)
-            assert len(read_collection(tmp/'ul3_alert/inputs.d')) == 1
-            input_file = tmp/'ul3_alert/inputs.d'
+            assert len(read_collection(tmp/'managed/alert-inputs.d')) == 1
+            input_file = tmp/'managed/alert-inputs.d'
             original_inputs = read_collection(input_file)
             status, body = rpc('ALERTS', 'control.RemInputFromFileConfig', jwt=admin, data={'id': 'test-input'}, csrf='test-csrf-id')
             assert status == 200 and json.loads(body) is True, (status, body)
@@ -454,7 +567,7 @@ WebService {{
             for resource in ['actions', 'rules']:
                 status, body = rpc('ALERTS', 'control.SaveRunning'+resource.title(), admin, {}, 'test-csrf-id')
                 assert status == 200 and json.loads(body) is True, (status, body)
-                config_file = tmp/'ul3_alert'/(resource+'.d')
+                config_file = tmp/'managed'/(resource+'.d')
                 assert read_collection(config_file) == []
                 status, body = rpc('ALERTS', 'control.Write'+resource.title()+'FileConfig', admin, {}, 'test-csrf-id')
                 assert status == 200 and json.loads(body) is False, (status, body)
@@ -479,7 +592,7 @@ WebService {{
             assert status == 200 and json.loads(body) is True, (status, body)
             status, body = rpc('ALERTS', 'control.SaveRunningActions', jwt=admin, data={}, csrf='test-csrf-id')
             assert status == 200 and json.loads(body) is True, (status, body)
-            action_file = tmp/'ul3_alert/actions.d'
+            action_file = tmp/'managed/actions.d'
             assert read_collection(action_file)[0]['botToken'] == telegram['botToken']
             assert all(file.stat().st_mode & 0o777 == 0o600 for file in action_file.glob('*.json'))
             for method in ['stats.ReadRunningActions', 'stats.ReadActionsFileConfig']:
@@ -552,7 +665,7 @@ WebService {{
             assert rpc('LOG2JSON', 'control.SyslogModules', jwt=admin, data=module_payload)[0] == 403
             status, body = rpc('LOG2JSON', 'control.SyslogModules', jwt=admin, data=module_payload, csrf='test-csrf-id')
             assert status == 200 and json.loads(body)['ok'], (status, body)
-            module_file = tmp/'ul3_log2json/syslog_modules.d'
+            module_file = tmp/'managed/syslog_modules.d'
             assert read_collection(module_file) == modules
             status, body = rpc('LOG2JSON', 'stats.SyslogModules', jwt=reader)
             assert status == 200 and json.loads(body)['modules'] == modules, (status, body)
@@ -574,7 +687,7 @@ WebService {{
             for resource in ['actions', 'rules']:
                 status, body = rpc('ALERTS', 'control.SaveRunning'+resource.title(), admin, {}, 'test-csrf-id')
                 assert status == 200 and json.loads(body) is True, (status, body)
-                assert read_collection(tmp/'ul3_alert'/ (resource+'.d'))
+                assert read_collection(tmp/'managed'/(resource+'.d'))
             # Emulate systemd after the authorized restart and verify saved endpoints become active.
             restarted_port = free_port()
             for kind in ['inputs', 'outputs']:
@@ -595,7 +708,7 @@ WebService {{
                        'resource RPC reports converter disconnect')
             assert rpc('WEB', 'stats.ResourceMonitor', reader, {'resolution': '3s'})[0] == 200
             assert rpc('ALERTS', 'stats.ResourceMonitor', reader, {'resolution': '3s'})[0] == 200
-            launch('ul3_log2json', tmp/'ul3_log2json')
+            launch('ul3_log2json', tmp)
             eventually(lambda: rpc('LOG2JSON', 'stats.ReadInputsFileConfig', jwt=reader)[0] == 200,
                        'converter reconnect after restart')
             status, body = rpc('LOG2JSON', 'stats.ResourceMonitor', reader, {'resolution': '1m'})
@@ -614,7 +727,7 @@ WebService {{
             assert json.loads(marker.read_text())[0] == '91'
             assert {'getApplicationJWTConfig', 'getApplicationJWTValidationKey',
                     'updateAccessControlContext'} <= {name for name, _ in AppSync.requests}
-            print('PASS: JWT, scopes, CSRF, resources, APISync, TLS, both FastRPC1 backends, scoped POST gateways, RPC payloads, persisted endpoint edits, service restart, audit-to-action and configurable syslog-to-action pipelines')
+            print('PASS: embedded login proxy routing and cookie paths, JWT, scopes, CSRF, resources, APISync, DHE-PSK authentication, both FastRPC1 backends, scoped POST gateways, RPC payloads, persisted endpoint edits, service restart, audit-to-action and configurable syslog-to-action pipelines')
         except Exception:
             for log in logfiles:
                 log.flush()

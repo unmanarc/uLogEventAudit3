@@ -4,61 +4,51 @@
  */
 #include "rpcserverimpl.h"
 #include "globals.h"
+#include <Mantids30/Core/Helpers/propertytree.h>
 #include "resource_sensing.h"
+#include "rpc_psk.h"
 #include <Mantids30/Network/Sockets/socket_tls.h>
-#include <boost/algorithm/string/predicate.hpp>
 using namespace Mantids30;
 using namespace UL3::WEB;
+using Mantids30::Core::Helpers::PropertyTree;
 void RpcServerImpl::onRpcConnected(void *, const std::shared_ptr<Network::Sockets::Socket_Stream> &socket)
 {
-    bool keyRead = false;
-    const auto apiKey = socket->readStringEx<uint16_t>(&keyRead, 4096);
-    if (!keyRead || apiKey.empty())
-    {
-        return;
-    }
-    const auto &config = Globals::config;
-    std::string serviceName;
-    if (apiKey == config.get<std::string>("RPCServer.AlertsApiKey"))
-    {
-        serviceName = "ALERTS";
-    }
-    else if (apiKey == config.get<std::string>("RPCServer.Log2JSONApiKey"))
-    {
-        serviceName = "LOG2JSON";
-    }
-    else
-    {
-        LOG_APP->log1(__func__, socket->getRemotePairStr(), Runtime::Logs::WARNING, "Rejected service API key");
-        return;
-    }
-    Globals::fastRpc->processConnection(socket, serviceName);
+    // MultiThreaded invokes this only after TLS authenticates an identity from the PSK wallet.
+    const auto identity = socket->getPeerName();
+    const auto tlsSocket = std::static_pointer_cast<Network::Sockets::Socket_TLS>(socket);
+    LOG_APP->log1(__func__, socket->getRemotePairStr(), Runtime::Logs::INFO,
+                  "RPC TLS-PSK client connected (identity=%s, cipher=%s)",
+                  identity.c_str(), tlsSocket->getTLSConnectionCipherName().c_str());
+    Globals::fastRpc->processConnection(socket, identity);
 }
+
 bool RpcServerImpl::createRpcListener()
 {
     const auto &config = Globals::config;
-    const auto alertsKey = config.get<std::string>("RPCServer.AlertsApiKey", "");
-    const auto converterKey = config.get<std::string>("RPCServer.Log2JSONApiKey", "");
-    if (alertsKey.empty() || converterKey.empty() || alertsKey == converterKey || boost::starts_with(alertsKey, "REPLACEME") || boost::starts_with(converterKey, "REPLACEME"))
+    const auto vars = Globals::getAppVars();
+    const auto alertsPSK = PropertyTree::get<std::string>(config, "RPCServer.AlertsPSK", "", vars);
+    const auto log2jsonPSK = PropertyTree::get<std::string>(config, "RPCServer.Log2JSONPSK", "", vars);
+    if (!UL3::RPCSecurity::isValidPSK(alertsPSK) || !UL3::RPCSecurity::isValidPSK(log2jsonPSK) || alertsPSK == log2jsonPSK)
     {
-        LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "Configure distinct RPC service API keys");
+        LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "Configure distinct RPC PSKs with 32..128 non-whitespace ASCII characters and no placeholders");
         return false;
     }
     auto socket = std::make_shared<Network::Sockets::Socket_TLS>();
+    socket->tlsKeys.addPSKToServer(UL3::RPCSecurity::AlertsIdentity, alertsPSK);
+    socket->tlsKeys.addPSKToServer(UL3::RPCSecurity::Log2JSONIdentity, log2jsonPSK);
     // Select the address family separately; listenOn's third argument is a receive-buffer byte count.
-    socket->setUseIPv6(config.get<bool>("RPCServer.UseIPv6", false));
-    if (!socket->tlsKeys.loadPublicKeyFromPEMFile(config.get<std::string>("RPCServer.CertFile", "snakeoil.crt").c_str())
-        || !socket->tlsKeys.loadPrivateKeyFromPEMFile(config.get<std::string>("RPCServer.KeyFile", "snakeoil.key").c_str())
-        || !socket->listenOn(config.get<uint16_t>("RPCServer.ListenPort", 33001), config.get<std::string>("RPCServer.ListenAddr", "127.0.0.1").c_str()))
+    socket->setUseIPv6(PropertyTree::get<bool>(config, "RPCServer.UseIPv6", false, vars));
+    if (!socket->listenOn(PropertyTree::get<uint16_t>(config, "RPCServer.ListenPort", 33001, vars),
+                          PropertyTree::get<std::string>(config, "RPCServer.ListenAddr", "127.0.0.1", vars).c_str()))
     {
-        LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "Cannot start internal TLS listener: %s", socket->getLastError().c_str());
+        LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "Cannot start internal TLS-PSK listener: %s", socket->getLastError().c_str());
         return false;
     }
     Globals::fastRpc = std::make_shared<Protocol::FastRPC1>();
     Globals::fastRpc->setRemoteExecutionDisconnectedTries(0);
     Globals::fastRpc->addMethod("stats.ResourceMonitor", {&UL3::ResourceSensing::rpcHistory, nullptr});
     Globals::rpcListener = std::make_shared<Network::Sockets::Acceptors::MultiThreaded>();
-    Globals::rpcListener->parameters.setMaxConcurrentClients(config.get<uint32_t>("RPCServer.MaxClients", 16));
+    Globals::rpcListener->parameters.setMaxConcurrentClients(PropertyTree::get<uint32_t>(config, "RPCServer.MaxClients", 16, vars));
     Globals::rpcListener->callbacks.onClientConnected = onRpcConnected;
     Globals::rpcListener->addAcceptorSocket(socket);
     Globals::rpcListener->startInBackground();

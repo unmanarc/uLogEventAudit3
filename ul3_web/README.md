@@ -5,7 +5,7 @@ provides cookie authentication, JWT validation and APISync scopes and roles.
 Build against its installed `uFastAuthD3_APISync` pkg-config module (RPM:
 `uFastAuthD3-apisync-devel`; runtime: `uFastAuthD3-apisync`). The engine delegates
 JWT setup explicitly to the uFastAuthD3 builder before starting listeners.
-The console monitors the converter and configures alerts over internal TLS/FastRPC1.
+The console monitors the converter and configures alerts over internal TLS 1.2 DHE-PSK/FastRPC1.
 
 The frontend follows [MANTIDSLANG-GUIDE.md](../../../libs/libMantids30/docs/MANTIDSLANG-GUIDE.md): server-rendered
 HTML5 shell and partials, with plain JavaScript and jQuery fetching REST/JSON data.
@@ -66,21 +66,41 @@ session endpoint, so a platform token refresh cannot leave a stale CSRF value.
 
 ## Configuration and uFastAuthD3
 
-Configuration is `/etc/ulogeventaudit3/ul3_web/webserver.conf` in Boost INFO format.
+All services use `/etc/ulogeventaudit3/`. Edit `appvars.conf` for deployment
+values shared by web, alerts and log2json: URLs, addresses, ports, credentials,
+TLS paths and resource/log directories. Technical defaults live in
+`services/webserver.conf`, `services/alerts.conf` and `services/log2json.conf`.
+All four files use Boost INFO format. Certificates and private keys live in `ssl/`.
+See [shared configuration](../CONFIGURATION.md) for the directory layout.
+
+Service sections reference AppVars values as `%Name%`. Names are case-sensitive;
+values must be literal, without nested placeholders. Public URLs have no trailing
+slash and can differ from listener endpoints behind a reverse proxy.
+
+`UL3_API_KEY` and `UL3_APP` override the configured application credentials. The
+resolved values always supply the reserved `%APIKEY%` and `%APP%` variables
+for proxy authentication and application identity. Literal service settings remain
+supported; the shared `appvars.conf` file is required. AppVars also apply to RPC
+settings and to both APISync JWT discovery and access-control synchronization.
 
 1. Register the application `ULOGEVENTAUDIT3` in uFastAuthD3 and provide its API key
-   through `UL3_API_KEY` (or `Authentication.APIKey`). `UL3_APP` can override the app ID.
-2. Configure the APISync host/port, private CA and HTTPS listener certificates.
-3. Configure the `/auth` proxy to the authentication handler and the `/login`
-   proxy to the embedded login portal. Both forward the application API key;
-   `/login` uses `TransformCookiePath` for portal cookies. Configure login
-   origins and the callback URL for your actual audit hostname. The sample
-   uses `audit.localhost:33000`.
+   through `UL3_API_KEY` (or `AppVars.ApplicationAPIKey` in `appvars.conf`). `UL3_APP` can override the app ID.
+2. Set `AuthHost`, the three upstream ports, private CA and HTTPS listener certificates in `AppVars`.
+3. Enable embedded authentication for the application in uFastAuthD3. The
+   `/auth` and `/login` proxies inject the application API key. The browser uses
+   `AuditURL` for both the console and login; `/login` scopes portal cookies with
+   `TransformCookiePath`, while `/auth` preserves session-cookie paths. Register
+   `AuditURL` as the login origin, `AuditURL/` as the default/allowed redirect,
+   and `AuditURL/auth/api/v1/callback` as the callback. The internal login redirect
+   is `/login/?loggedIn=false`; the API key identifies the application.
 4. Startup publishes `stats` and `control`, the roles `AUDIT_READER` (stats) and
    `AUDIT_ADMIN` (stats + control), and the `LOGIN` activity through APISync.
    Assign the appropriate role to application users.
-5. Match the `RPCServer` API keys with each backend's `[RPCConnector]` credentials.
-   Configure trusted RPC certificates on both backends.
+5. Set distinct `AlertsPSK` and `Log2JSONPSK` values once in `appvars.conf`, each
+   generated with `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
+   RPC uses the TLS-authenticated `ALERTS`/`LOG2JSON` identities and requires no
+   RPC certificates, CA or subsequent API-key message. The web listener and
+   uFastAuthD3 upstreams retain certificate-based TLS.
 
 The web root now ends in `/webroot`; `/assets` must map to `global/assets`.
 Upgrade the deployed web tree and `ResourcesPath`/`OverlappedDirectories` together.
@@ -123,25 +143,19 @@ the next sample of that resolution. Missing OS counters remain JSON `null`.
 
 Retention defaults to 300 samples **per resolution, per process**: approximately
 15 minutes, 5 hours, and 12.5 days. The bounded histories are held in memory and
-reset on process restart. Set the following in both backends' `config.ini` files:
-
-```ini
-[ResourceMonitor]
-SamplesPerSeries=300
-```
-
-The web service keeps its existing Boost INFO `webserver.conf` format:
+reset on process restart. Set `ResourceSamplesPerSeries` in the shared
+`appvars.conf` to change retention for all three services:
 
 ```text
-ResourceMonitor
+AppVars
 {
-    SamplesPerSeries 300
+    ResourceSamplesPerSeries "300"
+    ; Other deployment values...
 }
 ```
 
 The valid range is 1..3000; invalid configuration fails startup. Restart the
-corresponding service after changing its retention. Each service can retain a
-different number of samples. OS reads run outside the history mutex; API reads
+corresponding service after changing its retention. Advanced per-service overrides belong in `services/`. OS reads run outside the history mutex; API reads
 copy stored measurements and do not trigger sensing. Shutdown wakes the sensor
 immediately rather than waiting for its next deadline.
 
@@ -206,5 +220,5 @@ responses and pauses in hidden tabs. It runs every 3 seconds at `3s` resolution
 and every minute for coarser views, with backoff on errors.
 
 [Build and test instructions](../BUILD.md) include real-service integration checks.
-The fixture checks rendering, permissions and TLS/FastRPC1; the deployed
+The fixture checks rendering, permissions and DHE-PSK/FastRPC1; the deployed
 uFastAuthD3 login portal, callback, refresh and logout need a deployment check.

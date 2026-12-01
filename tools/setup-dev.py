@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Install an isolated development configuration; preserve existing local settings."""
 import argparse
-import base64
 import json
 from pathlib import Path
 import secrets
@@ -36,74 +35,61 @@ def main():
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[1]
     prefix = args.prefix.resolve()
-    build = (args.build_dir or repo / 'build/devel-root').resolve()
+    build = (args.build_dir or Path.home() / 'Devel/builds/uLogEventAudit3').resolve()
     config = prefix / 'etc/ulogeventaudit3'
-    web = config / 'ul3_web'
+    ssl_dir = config / 'ssl'
     logs = prefix / 'var/log/ulogeventaudit3'
     logs.mkdir(parents=True, exist_ok=True)
-    web.mkdir(parents=True, exist_ok=True)
-    # Store secrets outside the checkout and reuse them on subsequent runs.
-    write_new(config / 'dev-secrets.json', json.dumps({
-        'alerts': secrets.token_urlsafe(48),
-        'log2json': secrets.token_urlsafe(48),
-    }, indent=2) + '\n')
-    keys = json.loads((config / 'dev-secrets.json').read_text())
-    if not (web / 'snakeoil.crt').exists() and not (web / 'snakeoil.key').exists():
+    ssl_dir.mkdir(parents=True, exist_ok=True)
+    if not (ssl_dir / 'server.crt').exists() and not (ssl_dir / 'server.key').exists():
         subprocess.run([
             'openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes',
-            '-keyout', str(web / 'snakeoil.key'), '-out', str(web / 'snakeoil.crt'),
+            '-keyout', str(ssl_dir / 'server.key'), '-out', str(ssl_dir / 'server.crt'),
             '-days', '825', '-subj', '/CN=localhost',
             '-addext', 'subjectAltName=DNS:localhost,DNS:audit.localhost,IP:127.0.0.1',
             '-addext', 'basicConstraints=critical,CA:TRUE',
         ], check=True, capture_output=True)
-    if not (web / 'snakeoil.key').exists() or not (web / 'snakeoil.crt').exists():
+    if not (ssl_dir / 'server.key').exists() or not (ssl_dir / 'server.crt').exists():
         raise RuntimeError('Incomplete TLS key/certificate pair')
-    (web / 'snakeoil.key').chmod(0o600)
+    (ssl_dir / 'server.key').chmod(0o600)
     auth_ca = prefix / 'etc/ufastauthd3/tls/ca.crt'
-    if not (web / 'ca.crt').exists():
-        shutil.copyfile(auth_ca, web / 'ca.crt')
+    if not (ssl_dir / 'auth-ca.crt').exists():
+        shutil.copyfile(auth_ca, ssl_dir / 'auth-ca.crt')
     url = 'https://localhost:33100'
-    text = (repo / 'ul3_web/etc/ulogeventaudit3/ul3_web/webserver.conf').read_text()
+    text = (repo / 'etc/ulogeventaudit3/appvars.conf').read_text()
     for old, new in {
-        'REPLACEME_XABCXAPIX_ALERTS': keys['alerts'],
-        'REPLACEME_XABCXAPIX_LOG2JSON': keys['log2json'],
+        'REPLACEME_RPC_ALERTS_PSK': secrets.token_hex(32),
+        'REPLACEME_RPC_LOG2JSON_PSK': secrets.token_hex(32),
         '/var/log/ulogeventaudit3': str(logs),
         '/var/www/ulogeventaudit3': str(prefix / 'var/www/ulogeventaudit3'),
         '33000': '33100', '33001': '33101',
         'https://audit.localhost:33100': url,
-        'aHR0cHM6Ly9hdWRpdC5sb2NhbGhvc3Q6MzMwMDAv': base64.b64encode((url + '/').encode()).decode(),
-        'ListenAddr "0.0.0.0"': 'ListenAddr "127.0.0.1"',
+        'RPCServerHost "audit.localhost"': 'RPCServerHost "localhost"',
+        'WebListenAddr "0.0.0.0"': 'WebListenAddr "127.0.0.1"',
     }.items():
         text = text.replace(old, new)
-    write_new(web / 'webserver.conf', text)
-    for name, key in [('ul3_alert', 'alerts'), ('ul3_log2json', 'log2json')]:
-        target = config / name
-        source = repo / name / 'etc/ulogeventaudit3' / name
-        text = (source / 'config.ini').read_text()
-        text = text.replace('33001', '33101').replace('RemoteAddr=audit.localhost', 'RemoteAddr=localhost')
-        text = text.replace('REPLACEME_XABCXAPIX_ALERTS', keys[key]).replace('REPLACEME_XABCXAPIX_LOG2JSON', keys[key])
-        write_new(target / 'config.ini', text)
-        write_new(target / 'rpcca.crt', (web / 'snakeoil.crt').read_text(), 0o644)
-    alert = config / 'ul3_alert'
-    write_new(alert / 'inputs.d/00000000-dev-local.json', json.dumps({
+    # Secrets live only in appvars.conf; service files retain references to them.
+    write_new(config / 'appvars.conf', text)
+    for source in (repo / 'etc/ulogeventaudit3/services').glob('*.conf'):
+        write_new(config / 'services' / source.name, source.read_text())
+    write_new(config / 'managed/alert-inputs.d/00000000-dev-local.json', json.dumps({
         'Description': 'Local development JSON input', 'ListenAddr': '127.0.0.1',
         'ListenPort': 19999, 'id': 'dev-local',
     }, indent=2) + '\n')
     for collection in ['rules.d', 'actions.d']:
-        (alert / collection).mkdir(parents=True, exist_ok=True)
-    converter = config / 'ul3_log2json'
-    source = repo / 'ul3_log2json/etc/ulogeventaudit3/ul3_log2json'
-    for file in sorted((source / 'inputs.d').glob('*.json')):
+        (config / 'managed' / collection).mkdir(parents=True, exist_ok=True)
+    source = repo / 'etc/ulogeventaudit3'
+    for file in sorted((source / 'managed/syslog-inputs.d').glob('*.json')):
         endpoint = json.loads(file.read_text())
         endpoint['ListenAddr'] = '127.0.0.1'
         endpoint['ListenPort'] = 11514
-        write_new(converter / 'inputs.d' / file.name, json.dumps(endpoint, indent=2) + '\n')
-    for file in sorted((source / 'outputs.d').glob('*.json')):
+        write_new(config / 'managed/syslog-inputs.d' / file.name, json.dumps(endpoint, indent=2) + '\n')
+    for file in sorted((source / 'managed/outputs.d').glob('*.json')):
         endpoint = json.loads(file.read_text())
         if endpoint['id'] == 'alerts':
             endpoint['Port'] = 19999
-            write_new(converter / 'outputs.d' / file.name, json.dumps(endpoint, indent=2) + '\n')
-    (converter / 'syslog_modules.d').mkdir(parents=True, exist_ok=True)
+            write_new(config / 'managed/outputs.d' / file.name, json.dumps(endpoint, indent=2) + '\n')
+    (config / 'managed/syslog_modules.d').mkdir(parents=True, exist_ok=True)
     link_new(prefix / 'var/www/ulogeventaudit3', repo / 'ul3_web/var/www/ulogeventaudit3')
     for name in ['ul3_web', 'ul3_alert', 'ul3_log2json']:
         binary = build / name / name
@@ -111,44 +97,48 @@ def main():
             raise RuntimeError(f'Build first: missing {binary}')
         link_new(prefix / 'bin' / name, binary)
         launcher = prefix / 'bin' / (name + '-dev')
-        write_new(launcher, '#!/bin/bash\nset -e\n'
+        # Launchers are generated code; refresh their shared configuration root on every run.
+        launcher.write_text('#!/bin/bash\nset -e\n'
                   + f'export LD_LIBRARY_PATH={shlex.quote(str(prefix / "lib"))}${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\n'
-                  + f'exec {shlex.quote(str(prefix / "bin" / name))} -c {shlex.quote(str(config / name))} "$@"\n', 0o755)
+                  + f'exec {shlex.quote(str(prefix / "bin" / name))} -c {shlex.quote(str(config))} "$@"\n')
+        launcher.chmod(0o755)
         write_new(prefix / 'lib/systemd/user' / (name + '-dev.service'),
                   f'[Unit]\nDescription=uLogEventAudit3 development {name}\n\n'
                   f'[Service]\nExecStart={shlex.quote(str(launcher))}\n'
                   + ('Restart=always\n' if name == 'ul3_log2json' else 'Restart=on-failure\n')
                   + 'RestartSec=5\n\n'
                   '[Install]\nWantedBy=default.target\n', 0o644)
-    write_new(config / 'README.txt', f'''Instalación local de desarrollo de uLogEventAudit3
+    write_new(config / 'README.txt', f'''Local uLogEventAudit3 development installation
 
-Web: {url}/ (solo loopback)
-RPC TLS: localhost:33101
-Entrada syslog auditd TCP: 127.0.0.1:11514
-Entrada JSON alertas TCP: 127.0.0.1:19999
-Web enlazada al repositorio: {prefix}/var/www/ulogeventaudit3
-Logs web: {logs}
-Certificado local para importar en el navegador: {web}/snakeoil.crt
+Web: {url}/ (loopback only)
+RPC TLS-PSK: localhost:33101
+Audit syslog TCP input: 127.0.0.1:11514
+Alert JSON TCP input: 127.0.0.1:19999
+Web resources: {prefix}/var/www/ulogeventaudit3
+Web logs: {logs}
+Local browser certificate: {ssl_dir}/server.crt
 
-Arrancar en tres terminales:
+Start in three terminals:
   {prefix}/bin/ul3_web-dev
   {prefix}/bin/ul3_alert-dev
   {prefix}/bin/ul3_log2json-dev
-Detener con Ctrl+C. También hay unidades opcionales en {prefix}/lib/systemd/user.
+Stop with Ctrl+C. Optional user units: {prefix}/lib/systemd/user.
 
-Login pendiente: registrar ULOGEVENTAUDIT3 en uFastAuthD3 (https://iamadmin.localhost:9443),
-permitir origen {url}, redirección {url}/ y callback {url}/api/v1/callback.
-Guardar su API key en Authentication.APIKey de {web}/webserver.conf (modo 0600),
-o exportar UL3_API_KEY antes de arrancar la web. Asignar AUDIT_ADMIN al usuario de pruebas.
-APISync: login.localhost:7081; proxy auth: login.localhost:7080; portal: 8443.
-Se conserva la CA de tu instalación uFastAuthD3. Su certificado actual declara DNS:snakeoil;
-debe renovarse para login.localhost si la conexión rechaza su identidad TLS.
+All services use {config}. Edit appvars.conf for shared deployment values;
+services/ holds service settings, ssl/ holds TLS files, and managed/ holds GUI collections.
+Register ULOGEVENTAUDIT3 in uFastAuthD3 (https://iamadmin.localhost:9443).
+Allow origin {url}, redirect {url}/ and callback {url}/auth/api/v1/callback.
+Enable embedded authentication for this application.
+Set ApplicationAPIKey in {config}/appvars.conf (0600), or export UL3_API_KEY.
+Assign AUDIT_ADMIN to the test user.
+APISync: login.localhost:7081; auth proxy: login.localhost:7080; login portal: 8443.
+The existing uFastAuthD3 CA is reused. Its server certificate must cover login.localhost.
 
-Las reglas y acciones empiezan vacías; el único dispatcher envía al motor de alertas local.
-Volver a ejecutar tools/setup-dev.py conserva configuraciones, claves y certificados existentes.
-Recompilar: cmake --build {build} -j 4
+Rules and actions start empty; the converter sends events to the local alert engine.
+Running tools/setup-dev.py again preserves existing configuration and credentials.
+Rebuild: cmake --build {build} -j 4
 ''', 0o644)
-    print(f'Instalación preparada en {prefix}; web: {url}/')
+    print(f'Installation ready at {prefix}; web: {url}/')
 
 
 if __name__ == '__main__':
