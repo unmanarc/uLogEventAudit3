@@ -1,6 +1,0 @@
-{
-   "action": "EXEC",
-   "actionId": "SendMSG",
-   "filter": "IS_EQUAL($.INFO.key,\"L5_EXEC_BIN\") && \n(\niCONTAINS($.PATH[0].name,\"gdb\") || iCONTAINS($.PATH[0].name,\"ltrace\") || iCONTAINS($.PATH[0].name,\"strace\") || iCONTAINS($.PATH[0].name,\"ltrace\")\n)",
-   "name": "Suspicious Debugging Software Execution"
-}

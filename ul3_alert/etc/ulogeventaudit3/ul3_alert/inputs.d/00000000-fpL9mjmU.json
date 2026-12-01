@@ -1,6 +1,0 @@
-{
-   "Description": "Alert JSON TCP Input",
-   "ListenAddr": "0.0.0.0",
-   "ListenPort": 9999,
-   "id": "fpL9mjmU"
-}
