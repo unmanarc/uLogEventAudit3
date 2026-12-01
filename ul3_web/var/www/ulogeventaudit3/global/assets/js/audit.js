@@ -58,22 +58,35 @@ function auditRequest(request, handlers = {}) {
     });
 }
 
-async function ajaxLoadInfo() {
+/** @brief Initialize the audit console using server-rendered platform account data. */
+function ajaxLoadInfo() {
+    // The preceding auth helper already contains the current account data.
     const welcome = document.getElementById("welcome");
     const displayName = typeof ufad3_accountPublicData !== "undefined"
         ? ufad3_accountPublicData?.body?.displayName : null;
     if (welcome && typeof displayName === "string" && displayName.trim()) {
         welcome.textContent = displayName;
     }
-    try {
-        const response = await fetch(API_BASE + "/session", {credentials: "same-origin", cache: "no-store"});
-        if (!response.ok) { location.assign("/auth/retokenize/"); return; }
-        if (typeof auditStatus === "function") auditStatus("Session connected");
-        if (auditHasScope("stats") && typeof auditReady === "function") auditReady();
-    } catch (error) {
-        showToast("Could not load the audit session", "error");
-        if (typeof auditStatus === "function") auditStatus("Connection failed · reload to retry", "error");
-    }
+    // Check the audit service before starting its page-specific requests.
+    return fetch(API_BASE + "/session", {credentials: "same-origin", cache: "no-store"})
+        .then(response => {
+            if (!response.ok) {
+                location.assign("/auth/retokenize/");
+                return;
+            }
+            if (typeof auditStatus === "function") {
+                auditStatus("Session connected");
+            }
+            if (auditHasScope("stats") && typeof auditReady === "function") {
+                auditReady();
+            }
+        })
+        .catch(() => {
+            showToast("Could not load the audit session", "error");
+            if (typeof auditStatus === "function") {
+                auditStatus("Connection failed · reload to retry", "error");
+            }
+        });
 }
 
 function showToast(message, type = "success") {

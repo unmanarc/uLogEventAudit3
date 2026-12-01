@@ -53,6 +53,36 @@ async function request(value, handlers = {}) {
     assert.equal(welcome.textContent, 'María <Admin>');
     assert.equal(readyCalls, 2);
 
+    // Account data is available synchronously; only the audit API check is pending.
+    assert.ok(header.indexOf(authSource) < header.indexOf('/assets/js/audit.js'));
+    assert.equal(vm.runInContext('ajaxLoadInfo.constructor.name', context), 'Function');
+    assert.equal(vm.runInContext('typeof ufad3SessionReady', context), 'undefined');
+    let resolveSession;
+    context.fetch = () => new Promise(resolve => { resolveSession = resolve; });
+    context.ufad3_accountPublicData = {body: {displayName: 'Immediate <Admin>'}};
+    const initializing = vm.runInContext('ajaxLoadInfo()', context);
+    assert.equal(welcome.textContent, 'Immediate <Admin>');
+    assert.equal(readyCalls, 2);
+    resolveSession({ok: true});
+    await initializing;
+    assert.equal(readyCalls, 3);
+
+    // An expired audit session triggers renewal without starting page requests.
+    let redirect;
+    context.location = {assign: url => { redirect = url; }};
+    context.fetch = async () => ({ok: false});
+    await vm.runInContext('ajaxLoadInfo()', context);
+    assert.equal(redirect, '/auth/retokenize/');
+    assert.equal(readyCalls, 3);
+
+    // Network failures retain the existing retry feedback.
+    const notices = [];
+    context.showToast = (message, type) => { notices.push({message, type}); };
+    context.fetch = async () => { throw new Error('Offline'); };
+    await vm.runInContext('ajaxLoadInfo()', context);
+    assert.deepEqual(notices, [{message: 'Could not load the audit session', type: 'error'}]);
+    assert.equal(readyCalls, 3);
+
     let options = await request({scope: 'stats', target: 'ALERTS', method: 'ReadRunningRules'});
     assert.equal(options.type, 'POST');
     assert.equal(options.url, '/api/v1/remote.stats');

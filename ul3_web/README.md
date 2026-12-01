@@ -60,8 +60,11 @@ space after a comma shown in some guide examples.
 pages as MANTIDSLANG, requires a session for assets, and redirects unauthenticated
 requests to `/auth/retokenize/`. Editor pages require both `stats` and `control`.
 The `/auth` proxy serves the platform's local `/auth/assets/js/auth.js`; that
-helper owns refresh, logout and platform inactivity behavior. Audit code does
-not decode or store JWTs. Each mutation obtains the current CSRF value from the
+helper owns refresh, logout and platform inactivity behavior. It is loaded before
+`audit.js` and supplies server-rendered `ufad3_accountPublicData.body` immediately.
+The page calls `ajaxLoadInfo()` on load without awaiting platform initialization;
+the console then checks its own `/api/v1/session` before loading audit data.
+Audit code does not decode or store JWTs. Each mutation obtains the current CSRF value from the
 session endpoint, so a platform token refresh cannot leave a stale CSRF value.
 
 ## Configuration and uFastAuthD3
