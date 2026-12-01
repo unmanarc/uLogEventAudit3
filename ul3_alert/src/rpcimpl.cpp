@@ -7,6 +7,7 @@
 
 #include "globals.h"
 #include "resource_sensing.h"
+#include "rpc_psk.h"
 
 #include "input/inputs.h"
 #include "rules/rules.h"
@@ -23,7 +24,7 @@ void RpcImpl::runRpcClient()
 {
     uint16_t remotePort = Globals::getMainConfig()->get<uint16_t>("RPCConnector.RemotePort", 33001);
     std::string remoteAddress = Globals::getMainConfig()->get<std::string>("RPCConnector.RemoteAddr", "127.0.0.1");
-    std::string rpcApiKey = Globals::getMainConfig()->get<std::string>("RPCConnector.AlertsApiKey", "REPLACEME_XABCXAPIX_ALERT");
+    const auto rpcPSK = Globals::getMainConfig()->get<std::string>("RPCConnector.PSK");
 
     Mantids30::Protocol::FastRPC1 fastRpc;
     fastRpc.addMethod("stats.ResourceMonitor", {&UL3::ResourceSensing::rpcHistory, nullptr});
@@ -64,27 +65,26 @@ void RpcImpl::runRpcClient()
     {
         auto rpcSocket = std::make_shared<Mantids30::Network::Sockets::Socket_TLS>();
 
-        if (!rpcSocket->tlsKeys.loadCAFromPEMFile(Globals::getMainConfig()->get<std::string>("RPCConnector.CAFile", "rpcca.crt")))
-        {
-            LOG_APP->log0(__func__, Logs::ERROR, "Error starting RPC Connector to %s:%" PRIu16 ": %s", remoteAddress.c_str(), remotePort, "Bad TLS Certificate Authority (rpcca.crt)");
-            _exit(-3);
-        }
-
-        rpcSocket->tlsKeys.setValidateServerHostname(true);
+        rpcSocket->tlsKeys.loadPSKAsClient(UL3::RPCSecurity::AlertsIdentity, rpcPSK);
         if (rpcSocket->connectTo(remoteAddress.c_str(), remotePort))
         {
-            LOG_APP->log0(__func__, Logs::INFO, "Connected to %s:%" PRIu16, remoteAddress.c_str(), remotePort);
-            if (rpcSocket->writeStringEx<uint16_t>(rpcApiKey))
-            {
-                fastRpc.processConnection(rpcSocket, "SERVER");
-            }
-            sleep(3);
+            LOG_APP->log0(__func__, Logs::INFO, "RPC TLS-PSK client connected to %s:%" PRIu16 " (identity=%s, peer=%s, cipher=%s)",
+                          remoteAddress.c_str(), remotePort, UL3::RPCSecurity::AlertsIdentity, rpcSocket->getTLSPeerCN().c_str(),
+                          rpcSocket->getTLSConnectionCipherName().c_str());
+            // The TLS handshake has already authenticated both peers; FastRPC starts immediately.
+            fastRpc.processConnection(rpcSocket, "SERVER");
+            LOG_APP->log0(__func__, Logs::WARNING, "RPC client disconnected from %s:%" PRIu16,
+                          remoteAddress.c_str(), remotePort);
         }
         else
         {
-            LOG_APP->log0(__func__, Logs::ERROR, "Error connecting to remote API Server @%s:%" PRIu16 ": %s", remoteAddress.c_str(), remotePort, rpcSocket->getLastError().c_str());
-            sleep(3);
+            LOG_APP->log0(__func__, Logs::ERROR, "Error connecting to RPC server @%s:%" PRIu16 ": %s", remoteAddress.c_str(), remotePort, rpcSocket->getLastError().c_str());
+            for (const auto &error : rpcSocket->getTLSErrorsAndClear())
+            {
+                LOG_APP->log1(__func__, remoteAddress, Logs::ERROR, "TLS error: %s", error.c_str());
+            }
         }
+        sleep(3);
     }
 }
 
