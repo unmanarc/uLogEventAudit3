@@ -90,7 +90,7 @@ bool Inputs::addInput(boost::json::value configValue)
     {
         return false;
     }
-    const std::string inputId = Mantids30::Core::Helpers::Random::createRandomString(8);
+    const std::string inputId = *Mantids30::Core::Helpers::Random::createRandomString(8);
     boost::json::object inputConfig{{"id", inputId}};
     for (const auto &member : *configValue.if_object())
     {
