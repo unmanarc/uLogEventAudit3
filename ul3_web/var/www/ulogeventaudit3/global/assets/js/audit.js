@@ -77,6 +77,7 @@ function ajaxLoadInfo() {
             if (typeof auditStatus === "function") {
                 auditStatus("Session connected");
             }
+            void ufad3LoadProfileImage(document.getElementById("account-avatar"));
             if (auditHasScope("stats") && typeof auditReady === "function") {
                 auditReady();
             }

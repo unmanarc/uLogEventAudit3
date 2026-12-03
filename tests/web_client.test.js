@@ -9,6 +9,7 @@ let scopes = ['stats', 'control'];
 let sessionReads = 0;
 let sessionOptions;
 const context = vm.createContext({
+    ufad3LoadProfileImage: async () => {},
     document: {querySelectorAll: () => scopes.map(textContent => ({textContent}))},
     $: {ajax: options => {
         if (options.url === '/api/v1/session') {
@@ -82,6 +83,37 @@ async function request(value, handlers = {}) {
     await vm.runInContext('ajaxLoadInfo()', context);
     assert.deepEqual(notices, [{message: 'Could not load the audit session', type: 'error'}]);
     assert.equal(readyCalls, 3);
+
+    // Opt in to the shared auth helper after session validation, without blocking page data.
+    assert.match(header, /class="account-avatar" id="account-avatar"/);
+    const avatar = {};
+    let photoReady = 0;
+    let photoRequests = 0;
+    const photoContext = vm.createContext({
+        document: {
+            getElementById: id => id === 'account-avatar' ? avatar : null,
+            querySelectorAll: () => [{textContent: 'stats'}]
+        },
+        ufad3LoadProfileImage: container => {
+            assert.equal(container, avatar);
+            photoRequests++;
+            return new Promise(() => {});
+        },
+        auditReady: () => { photoReady++; },
+        fetch: async url => {
+            assert.equal(url, '/api/v1/session');
+            return {ok: true};
+        }
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'ul3_web/var/www/ulogeventaudit3/global/assets/js/audit.js'), 'utf8'), photoContext);
+    await vm.runInContext('ajaxLoadInfo()', photoContext);
+    assert.equal(photoReady, 1);
+    assert.equal(photoRequests, 1);
+    photoContext.fetch = async () => ({ok: false});
+    photoContext.location = {assign: url => { assert.equal(url, '/auth/retokenize/'); }};
+    await vm.runInContext('ajaxLoadInfo()', photoContext);
+    assert.equal(photoRequests, 1);
+    assert.equal(photoReady, 1);
 
     let options = await request({scope: 'stats', target: 'ALERTS', method: 'ReadRunningRules'});
     assert.equal(options.type, 'POST');

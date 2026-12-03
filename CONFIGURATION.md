@@ -70,6 +70,11 @@ web runtime reserves `%APIKEY%` and `%APP%` for those effective values.
 Login stays under `/login/` on `AuditURL`; no public login-portal URL is needed.
 The proxy supplies the application API key and scopes portal cookies to `/login`.
 Authentication-handler cookies retain their original paths for session refresh.
+After the audit session is validated, the header calls the shared `auth.js` helper
+`ufad3LoadProfileImage(document.getElementById("account-avatar"))`. It fetches the
+current user's photo from `/auth/api/v1/getProfileImage` through the same proxy.
+Use a uFastAuthD3 version that provides this helper. The photo is returned
+separately from the JWT; missing or unavailable photos retain the default icon.
 In uFastAuthD3, enable embedded authentication for the application, allow
 `AuditURL` as its login origin, set its default/allowed redirect to `AuditURL/`,
 and set its callback to `AuditURL/auth/api/v1/callback`. `loggedIn=false` on the
