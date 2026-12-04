@@ -67,6 +67,19 @@ of a hostname certificate. Replace the bundled example TLS files before deployme
 and `UL3_APP` override its key and application name for the web process. The
 web runtime reserves `%APIKEY%` and `%APP%` for those effective values.
 
+At each startup, `ul3_web` also sends its icon and logo through uFastAuthD3
+`updateApplicationBranding`, using the same application credentials and APISync
+connection. Enable the application's synchronization service in uFastAuthD3.
+`WebService.Branding.IconPath` and `LogoPath` select PNG files; the defaults are
+`/var/www/ulogeventaudit3/global/assets/images/icon.png` and `logo.png` in the same
+directory. The shipped configuration follows `%WebResourcesDir%`. Limits are
+64 KiB for the icon and 256 KiB for the logo, before base64 encoding. Unreadable,
+empty, oversized or malformed files are skipped, preserving their remote images. Upload
+failures produce a warning and allow startup to continue. Each successful upload
+replaces the corresponding image, including images previously set manually.
+PNG loading uses the shared `uFastAuthD3::APISync::loadPNG` helper; other clients
+can use `loadJPG` for JPEG data URLs.
+
 Login stays under `/login/` on `AuditURL`; no public login-portal URL is needed.
 The proxy supplies the application API key and scopes portal cookies to `/login`.
 Authentication-handler cookies retain their original paths for session refresh.

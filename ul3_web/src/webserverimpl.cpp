@@ -278,14 +278,15 @@ bool WebServerImpl::createWebServer()
     {
         return false;
     }
+
     // Remote JWT discovery belongs to uFastAuthD3; configure it before starting listeners.
-    Globals::webServer->config.jwtValidator = uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(
-        LOG_APP.get(), resolvedWebConfig, "JWT", templateVariables);
+    Globals::webServer->config.jwtValidator = uFastAuthD3::ConfigBuilder::DataFormat_JWT::Builder::createJWTValidator(LOG_APP.get(), resolvedWebConfig, "JWT", templateVariables);
     if (!Globals::webServer->config.jwtValidator)
     {
         LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "JWT validator configuration failed");
         return false;
     }
+
     uFastAuthD3::APISync::APISyncParameters syncParameters;
     syncParameters.loadFromInfoTree(resolvedWebConfig.get_child("APISync"));
     auto syncResult = uFastAuthD3::APISync::updateAccessControlContext(
@@ -300,6 +301,27 @@ bool WebServerImpl::createWebServer()
     {
         LOG_APP->log0(__func__, Runtime::Logs::CRITICAL, "uFastAuthD3 access control synchronization failed");
         return false;
+    }
+    // Synchronize public images separately from permissions; branding failures are nonfatal.
+    boost::json::object branding;
+    const auto iconPath = Core::Helpers::PropertyTree::get<std::string>(resolvedWebConfig, "Branding.IconPath", "/var/www/ulogeventaudit3/global/assets/images/icon.png", templateVariables);
+    const auto logoPath = Core::Helpers::PropertyTree::get<std::string>(resolvedWebConfig, "Branding.LogoPath", "/var/www/ulogeventaudit3/global/assets/images/logo.png", templateVariables);
+    if (const auto icon = uFastAuthD3::APISync::loadPNG(LOG_APP.get(), iconPath, 64 * 1024))
+    {
+        branding["icon"] = *icon;
+    }
+    if (const auto logo = uFastAuthD3::APISync::loadPNG(LOG_APP.get(), logoPath, 256 * 1024))
+    {
+        branding["logo"] = *logo;
+    }
+    if (!branding.empty())
+    {
+        const auto brandingResult = uFastAuthD3::APISync::updateApplicationBranding(
+            LOG_APP.get(), &syncParameters, appName, apiKey, branding);
+        if (!brandingResult.is_object())
+        {
+            LOG_APP->log0(__func__, Runtime::Logs::WARNING, "uFastAuthD3 application branding synchronization failed; continuing startup");
+        }
     }
     auto endpoints = std::make_shared<RESTful::Endpoints>();
     endpoints->addEndpoint(Method::GET, "session", Security::JWT_COOKIE_AUTH, {}, nullptr, &sessionInfo);

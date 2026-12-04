@@ -64,6 +64,9 @@ def token(scopes, app='ULOGEVENTAUDIT3', expired=False, subject='test-user'):
 class AppSync(http.server.BaseHTTPRequestHandler):
     requests = []
     audit_origin = ""
+    branding_fields = {'icon', 'logo'}
+    branding_status = 200
+    branding_validated = 0
 
     def log_message(self, *args):
         pass
@@ -115,10 +118,23 @@ class AppSync(http.server.BaseHTTPRequestHandler):
         elif name == 'updateAccessControlContext':
             assert {s['id'] for s in body['scopes']} == {'stats', 'control'}
             result = {}
+        elif name == 'updateApplicationBranding':
+            images = ROOT/'ul3_web/var/www/ulogeventaudit3/global/assets/images'
+            assert set(body['branding']) == self.branding_fields
+            for field, limit in [('icon', 64 * 1024), ('logo', 256 * 1024)]:
+                if field not in body['branding']:
+                    continue
+                prefix, encoded = body['branding'][field].split(',', 1)
+                assert prefix == 'data:image/png;base64'
+                image = base64.b64decode(encoded, validate=True)
+                assert image == (images/f'{field}.png').read_bytes()
+                assert image.startswith(b'\x89PNG\r\n\x1a\n') and len(image) <= limit
+            type(self).branding_validated += 1
+            result = {}
         else:
             raise AssertionError(name)
         payload = json.dumps(result).encode()
-        self.send_response(200)
+        self.send_response(self.branding_status if name == 'updateApplicationBranding' else 200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
@@ -192,6 +208,7 @@ WebService {{
     OverlappedDirectories {{ /assets {{ Path %WebRoot%/global/assets }} }}
     JWT {{ UseAPISync true }}
     APISync {{ APISyncHost %AuthHost% APISyncPort %SyncPort% UseTLS false }}
+    Branding {{ IconPath %WebRoot%/global/assets/images/icon.png LogoPath %WebRoot%/global/assets/images/logo.png }}
     API {{ Origins %AuditURL% }}
     Threads {{ UseThreadPool false MaxConcurrentClients 32 }}
 {embedded_config}
@@ -225,7 +242,7 @@ WebService {{
             assert ALERTS_PSK not in diagnostic
             shared_file.write_text(shared_config)
 
-            launch('ul3_web', tmp)
+            web_process = launch('ul3_web', tmp)
             context = ssl.create_default_context(cafile=str(tmp/'server.crt'))
 
             def request(path, jwt=None, method='GET', data=None, csrf=None, include_headers=False):
@@ -270,6 +287,41 @@ WebService {{
             admin, reader = token(['stats', 'control']), token(['stats'])
             eventually(lambda: request('/api/v1/session', admin)[0] == 200, 'web startup / APISync')
             assert (tmp/'managed').is_dir(), 'Web startup must create the managed root'
+            assert sum(name == 'updateApplicationBranding' for name, _ in AppSync.requests) == 1
+
+            def restart_web(web_config):
+                """Check branding failure policies through the real service startup path."""
+                nonlocal web_process
+                web_process.terminate()
+                web_process.wait(timeout=10)
+                processes.remove(web_process)
+                (tmp/'services/webserver.conf').write_text(web_config)
+                web_process = launch('ul3_web', tmp)
+                eventually(lambda: request('/api/v1/session', admin)[0] == 200, 'web restart / branding')
+
+            web_config = (tmp/'services/webserver.conf').read_text()
+            icon_setting = 'IconPath %WebRoot%/global/assets/images/icon.png'
+            logo_setting = 'LogoPath %WebRoot%/global/assets/images/logo.png'
+            AppSync.branding_fields = {'logo'}
+            # Missing and oversized icons must be omitted while the logo still synchronizes.
+            oversized_icon = tmp/'oversized-icon.png'
+            oversized_icon.write_bytes(b'x' * (64 * 1024 + 1))
+            for icon_path in [tmp/'missing-icon.png', oversized_icon]:
+                previous = len(AppSync.requests)
+                restart_web(web_config.replace(icon_setting, f'IconPath {icon_path}'))
+                assert sum(name == 'updateApplicationBranding' for name, _ in AppSync.requests[previous:]) == 1
+            previous = len(AppSync.requests)
+            restart_web(web_config.replace(icon_setting, f'IconPath {tmp}/missing-icon.png')
+                        .replace(logo_setting, f'LogoPath {tmp}/missing-logo.png'))
+            assert not any(name == 'updateApplicationBranding' for name, _ in AppSync.requests[previous:])
+            # A rejected upload must not prevent authenticated service startup.
+            AppSync.branding_fields = {'icon', 'logo'}
+            AppSync.branding_status = 503
+            previous = len(AppSync.requests)
+            restart_web(web_config)
+            assert any(name == 'updateApplicationBranding' for name, _ in AppSync.requests[previous:])
+            AppSync.branding_status = 200
+            assert AppSync.branding_validated == sum(name == 'updateApplicationBranding' for name, _ in AppSync.requests)
             # Unauthenticated navigation, portal assets and callback transport stay on this origin.
             status, _, headers = request('/', include_headers=True)
             assert status == 302 and headers['Location'] == '/auth/retokenize/', (status, headers)
@@ -726,8 +778,8 @@ WebService {{
             eventually(marker.exists, 'saved endpoint configuration -> restart -> input -> output -> action')
             assert json.loads(marker.read_text())[0] == '91'
             assert {'getApplicationJWTConfig', 'getApplicationJWTValidationKey',
-                    'updateAccessControlContext'} <= {name for name, _ in AppSync.requests}
-            print('PASS: embedded login proxy routing and cookie paths, JWT, scopes, CSRF, resources, APISync, DHE-PSK authentication, both FastRPC1 backends, scoped POST gateways, RPC payloads, persisted endpoint edits, service restart, audit-to-action and configurable syslog-to-action pipelines')
+                    'updateAccessControlContext', 'updateApplicationBranding'} <= {name for name, _ in AppSync.requests}
+            print('PASS: embedded login proxy routing and cookie paths, JWT, scopes, CSRF, resources, APISync, startup branding uploads and failure handling, DHE-PSK authentication, both FastRPC1 backends, scoped POST gateways, RPC payloads, persisted endpoint edits, service restart, audit-to-action and configurable syslog-to-action pipelines')
         except Exception:
             for log in logfiles:
                 log.flush()

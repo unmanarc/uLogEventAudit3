@@ -9,7 +9,7 @@ class WebServerImpl
 {
 public:
     /**
-     * @brief Build and start the REST engine after synchronizing application access control.
+     * @brief Build and start the REST engine after synchronizing access control and branding.
      * @return True if the REST engine was created and started.
      */
     static bool createWebServer();
