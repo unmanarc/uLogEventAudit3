@@ -191,7 +191,7 @@ bool Rules::evaluate(const boost::json::value &values)
             {
                 if (actions.find(rule->actionId) == actions.end())
                 {
-                    LOG_APP->log0(__func__, Logs::ERROR, "Rule '%s' activated, but action '%s' not found", rule->name.c_str(), rule->actionId.c_str());
+                    LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Rule '%s' activated, but action '%s' not found", rule->name.c_str(), rule->actionId.c_str());
                 }
                 else
                 {
@@ -316,7 +316,7 @@ void Rules::runEvaluationWorker(const uint32_t &workerId)
             }
             else
             {
-                LOG_APP->log0(__func__, Logs::ERROR, "Evaluation Thread #%d received invalid JSON...", workerId);
+                LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Evaluation Thread #%d received invalid JSON...", workerId);
                 badFormatLines++;
             }
 
@@ -489,7 +489,7 @@ bool Rules::addRuleUnlocked(uint32_t position, const boost::json::value &configV
 
     if (!rule->expression->isCompiled())
     {
-        LOG_APP->log0(__func__, Logs::ERROR, "Rule '%s': 'Filter' compilation failed with '%s'.", name.c_str(), rule->expression->getLastCompilerError().c_str());
+        LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Rule '%s': 'Filter' compilation failed with '%s'.", name.c_str(), rule->expression->getLastCompilerError().c_str());
         return false;
     }
 
@@ -500,7 +500,7 @@ bool Rules::addRuleUnlocked(uint32_t position, const boost::json::value &configV
 
         if (actions.find(rule->actionId) == actions.end())
         {
-            LOG_APP->log0(__func__, Logs::ERROR, "Rule '%s': 'Filter' referenced unexistent action '%s'.", name.c_str(), rule->actionId.c_str());
+            LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Rule '%s': 'Filter' referenced unexistent action '%s'.", name.c_str(), rule->actionId.c_str());
             return false;
         }
     }

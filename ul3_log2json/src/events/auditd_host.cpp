@@ -51,7 +51,7 @@ void AuditdHost::insertRecord(const tuple<time_t, uint32_t, uint64_t> &eventId, 
         const auto eventLabel = formatEventId(*event);
         if (!EventDistribution::pushEvent(std::move(event)))
         {
-            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "Queue full, Event %s Dropped...", eventLabel.c_str());
+            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Queue full, Event %s Dropped...", eventLabel.c_str());
             ++droppedEventsCount;
         }
         else
@@ -102,7 +102,7 @@ void AuditdHost::flushExpiredEvents(const uint64_t &maxEventAgeSeconds)
             }
             eventLabels += formatEventId(*event);
         }
-        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "Queueing uncompleted events for host='%s' (%s)...", hostname.c_str(), eventLabels.c_str());
+        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Queueing uncompleted events for host='%s' (%s)...", hostname.c_str(), eventLabels.c_str());
     }
 
     // Expired events are already detached, so queue waits hold no host lock.
@@ -111,7 +111,7 @@ void AuditdHost::flushExpiredEvents(const uint64_t &maxEventAgeSeconds)
         const auto eventLabel = formatEventId(*event);
         if (!EventDistribution::pushEvent(std::move(event)))
         {
-            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "Queue full, Event %s Dropped...", eventLabel.c_str());
+            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Queue full, Event %s Dropped...", eventLabel.c_str());
             ++droppedEventsCount;
         }
         else

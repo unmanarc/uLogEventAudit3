@@ -92,7 +92,7 @@ void AuditdRecord::parseVariable(const string &variableName, const string &varia
 {
     if (!variablesByName[variableName].parse(recordType, variableName, variableValue))
     {
-        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "Unable to parse variable '%s' with value '%s'", variableName.c_str(), variableValue.c_str());
+        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Unable to parse variable '%s' with value '%s'", variableName.c_str(), variableValue.c_str());
     }
 
     if (recordType == "SOCKADDR" && variableName == "saddr" && variableValue.size() >= 2 * sizeof(sa_family_t) && variableValue.size() < 250 && variableValue.size() % 2 == 0
@@ -198,7 +198,7 @@ bool AuditdRecord::mergeSplitVariables()
     {
         if (ends_with(variable.first, "]"))
         {
-            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "Orphan variable '%s' can't be reconstructed", variable.first.c_str());
+            LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "Orphan variable '%s' can't be reconstructed", variable.first.c_str());
         }
     }
 

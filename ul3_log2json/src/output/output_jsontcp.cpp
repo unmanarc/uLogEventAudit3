@@ -111,7 +111,7 @@ bool JsonTcpOutput::reconnect()
     {
         std::string msg = connection->getLastError();
         boost::replace_all(msg, "\n", ",");
-        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::ERROR, "JSONTCP connection error to %s:%" PRIu16 ": %s", server.c_str(), port, msg.c_str());
+        LOG_APP->log0(__func__, Mantids30::Runtime::Logs::LogLevel::ERR, "JSONTCP connection error to %s:%" PRIu16 ": %s", server.c_str(), port, msg.c_str());
         connected = false;
         sleep(boost::json::value_to<uint32_t>(config.at("ReconnectSleepTimeInSecs")));
         return false;

@@ -74,7 +74,7 @@ void TcpServer::startListener()
     // Keep the OS receive window: listenOn's third argument is a byte count.
     if (!listenerSocket->listenOn(listenPort, listenAddress.c_str()))
     {
-        LOG_APP->log0(__func__, Logs::ERROR, "Error creating JSON TCP listener @%s:%" PRIu16, listenAddress.c_str(), listenPort);
+        LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Error creating JSON TCP listener @%s:%" PRIu16, listenAddress.c_str(), listenPort);
         return;
     }
 

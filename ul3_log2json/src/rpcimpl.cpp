@@ -118,10 +118,10 @@ void RpcImpl::runRpcClient()
         }
         else
         {
-            LOG_APP->log0(__func__, Logs::ERROR, "Error connecting to RPC server @%s:%" PRIu16 ": %s", remoteAddress.c_str(), remotePort, rpcSocket->getLastError().c_str());
+            LOG_APP->log0(__func__, Logs::LogLevel::ERR, "Error connecting to RPC server @%s:%" PRIu16 ": %s", remoteAddress.c_str(), remotePort, rpcSocket->getLastError().c_str());
             for (const auto &error : rpcSocket->getTLSErrorsAndClear())
             {
-                LOG_APP->log1(__func__, remoteAddress, Logs::ERROR, "TLS error: %s", error.c_str());
+                LOG_APP->log1(__func__, remoteAddress, Logs::LogLevel::ERR, "TLS error: %s", error.c_str());
             }
         }
         sleep(3);

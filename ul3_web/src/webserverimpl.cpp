@@ -217,7 +217,7 @@ static APIReturn forward(void *context, const RESTful::RequestContext &request, 
         LOG_APP->log2(__func__,
                       request.jwtToken->getSubject(),
                       client.ipAddress,
-                      Runtime::Logs::ERROR,
+                      Runtime::Logs::LogLevel::ERR,
                       "Backend call failed: requestId=%llu target=%s method=%s error=%s",
                       requestId,
                       target.c_str(),
@@ -324,9 +324,9 @@ bool WebServerImpl::createWebServer()
         }
     }
     auto endpoints = std::make_shared<RESTful::Endpoints>();
-    endpoints->addEndpoint(Method::GET, "session", Security::JWT_COOKIE_AUTH, {}, nullptr, &sessionInfo);
-    endpoints->addEndpoint(Method::POST, "remote.stats", Security::JWT_COOKIE_AUTH, {"stats"}, &statsScope, &forward);
-    endpoints->addEndpoint(Method::POST, "remote.control", Security::JWT_COOKIE_AUTH, {"control"}, &controlScope, &forward);
+    endpoints->addEndpoint(Method::_GET, "session", Security::JWT_COOKIE_AUTH, {}, nullptr, &sessionInfo);
+    endpoints->addEndpoint(Method::_POST, "remote.stats", Security::JWT_COOKIE_AUTH, {"stats"}, &statsScope, &forward);
+    endpoints->addEndpoint(Method::_POST, "remote.control", Security::JWT_COOKIE_AUTH, {"control"}, &controlScope, &forward);
     auto &engine = Globals::webServer;
     engine->config.appName = appName;
     engine->config.setSoftwareVersion(atoi(PROJECT_VER_MAJOR), atoi(PROJECT_VER_MINOR), atoi(PROJECT_VER_PATCH), "stable");
